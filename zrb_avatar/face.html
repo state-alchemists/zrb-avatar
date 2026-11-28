@@ -4,6 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>zrb face</title>
+<!-- Installable, so a phone can put her on its home screen: the manifest names the app, its start
+     URL, and the two icon sizes Chrome asks for. No service worker goes with it -- nothing here is
+     worth caching (the page is served by the same process that answers its routes), and Chrome
+     stopped requiring one to install from the menu in 108. `use-credentials` is for a server that
+     asks for a token: a manifest fetched without the cookie is a 401 and an icon nobody gets. -->
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<meta name="theme-color" content="#0a0a10">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <style>
   :root { --glow: #3cf; }
   html, body { margin: 0; height: 100%; background: #0a0a10; overflow: hidden; }
