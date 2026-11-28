@@ -488,6 +488,30 @@ export function createAudio({ onState } = {}) {
     changed();
   }
 
+  // A phone that dims its screen suspends these graphs rather than refusing them: the screen
+  // going off is not the user saying no, so neither switch goes off and neither graph may be
+  // left suspended for ever. Measured on a phone on 2026-11-28: the page came back holding a
+  // microphone nothing was feeding, and zrb went on reading a route that stayed silent until the
+  // page was reloaded. Both graphs are asked to run again on return, and a track the device took
+  // with the screen is opened again here, with the same start a press makes -- nothing is pressed
+  // on the way back, which is why this lives beside startMic rather than in a key handler.
+  async function wake() {
+    if (listening && micContext) {
+      const taken = !!micStream && micStream.getTracks().every(track => track.readyState === 'ended');
+      if (taken) {
+        stopMic();
+        await startMic();
+        return;
+      }
+      await micContext.resume().catch(() => {});
+    }
+    if (hearing && earsContext) await earsContext.resume().catch(() => {});
+  }
+  addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    wake().catch(() => {}); // a refusal here is a page as quiet as it already was
+  });
+
   return {
     get listening() { return listening; }, // the microphone is being sent, not merely open
     get hearing() { return hearing; }, // the out stream is being asked for and played
