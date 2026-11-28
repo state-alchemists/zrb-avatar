@@ -2,6 +2,8 @@
 
 POST /event {"type": "state", "value": "thinking"} -> every open page.
 GET /events is the Server-Sent Events stream the page listens to.
+GET /manifest.webmanifest and the two /icon-<size>.png are what a phone installs the page from:
+her name, its start URL, a standalone display, and the 192 and 512 icons Chrome asks for.
 GET /actions lists every clip she can play, with its pool, what it looks like and how long it takes.
 GET /model says which model (avatar) is showing: {"chosen": the one she last chose, remembered in
 <home>/model so a restart does not put the folder's first name back, or null; "showing": the models
@@ -129,6 +131,11 @@ NAME = re.compile(r"[\w .()-]+")  # a file name without its extension; no slashe
 POOL = re.compile(r"[\w-]+")
 # The one byte range a page asks for: the rest of a file, from the byte it got to.
 RANGE = re.compile(r"bytes=(\d+)-(\d*)")
+# What a phone installs the page from: the manifest that names her, and the two icons it points at
+# (Chrome asks for 192 and 512). Keyed by the route a page asks for them by, since they are files
+# beside face.html rather than a folder of their own.
+MANIFEST_FILE = HERE / "manifest.webmanifest"
+ICON_FILES = {f"/icon-{size}.png": HERE / f"icon-{size}.png" for size in (192, 512)}
 
 
 def asked_range(header: str | None, size: int) -> tuple[int, int] | None:
@@ -1432,6 +1439,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(
                 (HERE / "face.html").read_bytes(), "text/html; charset=utf-8"
             )
+        # What makes the page installable, and it is the page's own two files: the manifest names
+        # her, and the icons are the pair it points at. A phone fetches the manifest with the cookie
+        # the page was given (`crossorigin="use-credentials"` on the link), so a server with a token
+        # still answers it -- a manifest behind a 401 is an icon nobody gets.
+        if path == "/manifest.webmanifest":
+            return self._send(MANIFEST_FILE.read_bytes(), "application/manifest+json")
+        if path in ICON_FILES:
+            return self._send(ICON_FILES[path].read_bytes(), "image/png")
         # Files are only ever looked up by name in the listings above, never joined from the URL.
         parts = path[1:].split("/")
         if (

@@ -521,6 +521,29 @@ assert get("/js/main.js") == (
 assert get("/js/marked.js") == (200, (server.HERE / "js" / "marked.js").read_bytes())
 assert get("/js/purify.js") == (200, (server.HERE / "js" / "purify.js").read_bytes())
 assert get("/js/history.js") == (200, (server.HERE / "js" / "history.js").read_bytes())
+# Installable: the page names the manifest it installs from, the manifest names her and the two
+# icon sizes Chrome asks for, and both icons are served out of the package. No service worker goes
+# with this, because Chrome stopped requiring one to install from the menu (108 on Android, 112 on
+# desktop) -- what is left is the manifest, the icons, and HTTPS.
+page = get("/")[1]
+assert b'rel="manifest" href="/manifest.webmanifest"' in page, (
+    "the page does not name the manifest a phone installs it from"
+)
+assert b'name="theme-color"' in page, "the installed window has no colour to wear"
+status, body = get("/manifest.webmanifest")
+manifest = json.loads(body)
+assert status == 200, "the manifest is not served"
+assert (
+    manifest["name"]
+    and manifest["start_url"] == "/"
+    and manifest["display"] == "standalone"
+), manifest
+assert {icon["sizes"] for icon in manifest["icons"]} == {"192x192", "512x512"}, manifest["icons"]
+for icon in manifest["icons"]:
+    assert get(icon["src"]) == (
+        200,
+        (server.HERE / icon["src"].lstrip("/")).read_bytes(),
+    ), f"{icon['src']} is named by the manifest and not served"
 assert get("/anim/idle/rest.vrma") == (200, b"override")
 assert get("/anim/actions/wave.vrma") == (200, b"wave")
 assert get("/anim/actions/greetings/hi.vrma") == (200, b"hi")

@@ -542,6 +542,13 @@ works from then on and nothing in the page has to know a token exists. Every oth
 hooks, the `zrb-avatar` commands, the window this package opens — reads the same variable and sends
 `Authorization: Bearer`.
 
+**On the home screen.** The page installs as an app: the phone's menu offers *Install app* (Chrome) or
+*Add to Home Screen* (Safari), and it opens with no address bar and no browser chrome over her. What
+makes that work is `manifest.webmanifest` and the two icons beside it — her silhouette in the page's
+own glow — served by the same process that serves the page. No service worker goes with it: nothing
+here is worth caching when the page and its routes come from one process, and Chrome stopped requiring
+one to install from the menu in 108.
+
 `ZRB_AVATAR_HOST` set to anything that is not loopback is refused at start without a token, and with
 one shorter than sixteen characters. There is deliberately no flag that overrides that, for the
 reason zrb's own web bind has none: an override is the thing somebody reaches for once, on a laptop,
@@ -569,6 +576,12 @@ reads as a broken page:
   message, sent with Enter, and it becomes a turn as typing into the terminal does. A phone has a
   keyboard of its own, so this is how a hand with no terminal in reach talks to her; the line is cut
   to 4000 characters, and a newline inside it is joined rather than made into a second message.
+
+A phone that dims its screen suspends the page's audio graphs rather than switching them off, so the
+page asks both to run again when it is visible, and opens the microphone again if the device took the
+track with the screen. Nothing is pressed on the way back: the switches were never turned off. Without
+that, zrb went on reading a route nothing was feeding — a live, quiet microphone — until the page was
+reloaded (measured on a phone, 2026-11-28).
 
 Two pages can be open at once — the laptop and the phone — and each one keeps its own camera names:
 a photo is asked of the page that named the camera, and a page that answers "I have no such camera"
