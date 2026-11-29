@@ -553,6 +553,13 @@ own glow — served by the same process that serves the page. No service worker 
 here is worth caching when the page and its routes come from one process, and Chrome stopped requiring
 one to install from the menu in 108.
 
+**While the screen would sleep.** The screen is held on while she is in use — while her microphone is
+open or opening, and while she is speaking — with the Screen Wake Lock, so a phone that dims
+mid-answer does not take her voice with it (Go, 2026-11-29). It is not held for the page as a whole:
+a lit screen nobody is looking at is a phone found flat at noon. The lock is taken again when the page
+comes back to the foreground, because the browser drops it on the way out, and it only prevents sleep —
+it cannot wake a screen that is already dark. A browser that refuses it is a page that still works.
+
 `ZRB_AVATAR_HOST` set to anything that is not loopback is refused at start without a token, and with
 one shorter than sixteen characters. There is deliberately no flag that overrides that, for the
 reason zrb's own web bind has none: an override is the thing somebody reaches for once, on a laptop,

@@ -1900,6 +1900,25 @@ assert "return listening || micStarting ? stopMic() : startMic();" in audio_sour
 assert "ownAudio.starting ? 'starting…'" in page, (
     "the wait while a microphone opens is shown as a button that nothing answered"
 )
+# The screen stays on while she is in use, and only then (Go, 2026-11-29): a phone that dims in the
+# middle of an answer takes her voice with it, and a screen held on for the whole page is a phone found
+# flat at noon. The reasons are counted, not toggled, so a finished download cannot switch off the lock
+# a speaking turn is holding.
+assert "const awakeFor = new Set();" in page and "awakeFor.delete(reason)" in page, (
+    "two reasons for the screen to stay on cannot overlap without one switching the other off"
+)
+assert "holdAwake('load', true)" in page and "holdAwake('load', false)" in page, (
+    "the model's download no longer keeps the screen on while its bytes are arriving"
+)
+assert "holdAwake('mic', !!(now.mic || now.starting))" in page, (
+    "an open microphone does not keep the screen awake, so a phone can sleep mid-sentence"
+)
+assert "holdAwake('voice', state === 'speaking')" in page, (
+    "her voice does not keep the screen awake, so a phone can sleep through her answer"
+)
+assert "if (keepsAwake) return;" in page, (
+    "asking for the lock twice adds a second listener instead of a second lock"
+)
 
 # The camera is a switch too: a grant that can only be given is a page zrb keeps asking for photos
 # after the hand that allowed it has changed its mind. Go pressed the camera button and found no way

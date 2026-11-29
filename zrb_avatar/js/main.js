@@ -165,16 +165,29 @@ async function askAwake() {
 }
 // The system takes the lock away the moment the page is hidden, so it is asked for again on return.
 async function wakeUp() {
+  if (keepsAwake) return; // already held: asking twice adds a second listener, not a second lock
   keepsAwake = true;
   addEventListener('visibilitychange', askAwake);
   await askAwake();
 }
 function sleepAgain() {
+  if (!keepsAwake) return;
   keepsAwake = false;
   removeEventListener('visibilitychange', askAwake);
   const held = wakeLock;
   wakeLock = null;
   Promise.resolve(held?.release()).catch(() => {});
+}
+// Every reason the screen has to stay on, counted rather than toggled, so two of them overlapping
+// cannot switch each other off: a model on its way, her microphone open or opening, and her voice
+// speaking. Held only for those, because a screen that dims in the middle of an answer takes her voice
+// with it -- reported from the phone on 2026-11-29 -- while a screen that never dims is a phone found
+// flat at noon (Go, 2026-11-29).
+const awakeFor = new Set();
+function syncAwake() { if (awakeFor.size) wakeUp(); else sleepAgain(); }
+function holdAwake(reason, on) {
+  if (on) awakeFor.add(reason); else awakeFor.delete(reason);
+  syncAwake();
 }
 // The bytes of `url`, asking for the rest each time the link goes quiet. A stall is not an error:
 // the fetch has not failed, it has stopped moving, and what already arrived is worth keeping.
@@ -252,7 +265,7 @@ function joined({ pieces, got }) {
 // thrown with its reason rather than swallowed: a reader needs to know whether the file never
 // arrived, or arrived and could not be drawn, because only one of those is about the network.
 async function loadVRM(name) {
-  await wakeUp(); // the screen goes off and the download goes with it; see wakeUp above
+  holdAwake('load', true); // the screen goes off and the download goes with it; see wakeUp above
   try {
     const bytes = await fetchBytes(`${encodeURIComponent(name)}.vrm`,
       (got, total) => setStatusLine(`loading ${name}: ${inMB(got)}${total ? ` of ${inMB(total)}` : ''} MB`));
@@ -261,7 +274,7 @@ async function loadVRM(name) {
     if (!vrm) throw new Error('it is not a VRM');
     return vrm;
   } finally {
-    sleepAgain();
+    holdAwake('load', false);
   }
 }
 
@@ -293,6 +306,7 @@ const followState = () => her?.motion.want(state === 'idle' && music && autonomy
 function setState(value) {
   if (value === 'idle' && (state === 'thinking' || state === 'tool')) her?.expression.smileSoon(); // done: a smile
   state = LOOK[value] ? value : 'idle';
+  holdAwake('voice', state === 'speaking'); // her voice is the other half of "in use"
   document.documentElement.style.setProperty('--glow', LOOK[state]);
   if (!loading && !loadError) { setStatusLine(state); sayState(); } // a load in flight, or one that failed, owns the line
   followState();
@@ -331,6 +345,7 @@ const audio = createAudio({
   // browser refused has to look like a refusal, not like a switch that does nothing.
   onState: now => {
     ownAudio = now;
+    holdAwake('mic', !!(now.mic || now.starting)); // the microphone, open or still being opened
     setStatusLine(ownAudio.error || state, !!ownAudio.error);
     paintButtons();
   },
