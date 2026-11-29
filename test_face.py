@@ -1591,7 +1591,10 @@ server.ANIM_DIRS = [server.HERE / "anim"]
 
 # Every state the page shows has either its own pool or the idles to fall back to: motion.js loops
 # `idle` for a pool with no clip in it, which is what keeps a home folder that lost one working.
-page = (server.HERE / "js" / "main.js").read_text()
+# Read as UTF-8, not the platform's default: the page's words carry `…` and emoji, and a Windows
+# console decoding them as cp1252 turns them into something no assertion can match (the run of
+# 2026-11-29 failed here on the button's `starting…`).
+page = (server.HERE / "js" / "main.js").read_text(encoding="utf-8")
 states = re.findall(r"(\w+)\s*:", re.search(r"const LOOK = \{(.*?)\}", page).group(1))
 for state in [*states, "dance", "actions"]:
     have = server.anims()
@@ -1864,11 +1867,15 @@ assert re.search(r"html\.app #controls\s*\{[^}]*align-items:\s*center", page_htm
 assert re.search(r"html\.app #subtitle\.status\s*\{[^}]*display:\s*none", page_html), (
     "the window says the state twice, under her and beside her feet"
 )
-assert "const hold = () => {" in page and "holding = true;" in page and "audio.startMic();" in page, (
-    "the talk button does not hold the microphone open"
+# A tap that latches, not a press held open (2026-11-29): the browser takes about a second to hand
+# over a phone's microphone, and a finger let go inside that second is a start cancelled -- so the same
+# words went into two or three presses before one took. One tap opens it and the next one ends it.
+assert "audio.toggleMic();" in page, "the talk button does not latch the microphone on a tap"
+assert "talkButton.addEventListener('pointerup'" not in page, (
+    "letting go of the talk button still ends the microphone, so a slow start is cancelled by the hand"
 )
-assert "talkButton.addEventListener('pointerup', letGo)" in page, (
-    "letting go of the talk button is not what stops the microphone"
+assert "if (audio.listening) audio.stopMic();" in page, (
+    "a latched microphone outlives the window it was opened from: nothing ends it when the page blurs"
 )
 assert "if (!audio.hearing) audio.startEars();" not in page, (
     "the talk button turns her voice on, so a mute is undone by the next thing said into it"
@@ -1876,9 +1883,24 @@ assert "if (!audio.hearing) audio.startEars();" not in page, (
 assert "audio.hearing ? audio.stopEars() : audio.startEars()" in page, (
     "her voice has no button of its own, so only the microphone's press can bring it back"
 )
-assert "owned = !audio.listening;" in page and "if (owned) audio.stopMic();" in page, (
-    "releasing the talk button while the browser is still asking leaves the microphone open behind it"
+# Two things the phone found on 2026-11-29. The press took the typing box's focus, and a phone answers
+# lost focus by putting its keyboard away -- so the first press closed the keypad and nothing else.
+assert "e.preventDefault();" in page[page.index("talkButton.addEventListener('pointerdown'"):][:600], (
+    "a press on the talk button takes the box's focus, which closes a phone's keyboard"
 )
+# And the wait while the browser hands over a microphone showed nothing, so the press read as one that
+# did not land and the release after it cancelled the start: two or three presses before a word went in.
+audio_source = (server.HERE / "js" / "audio.js").read_text(encoding="utf-8")
+assert "starting: micStarting" in audio_source, (
+    "the page cannot tell a microphone that is opening from one that is not there"
+)
+assert "return listening || micStarting ? stopMic() : startMic();" in audio_source, (
+    "a second tap while the browser is still asking does not end the start it is waiting for"
+)
+assert "ownAudio.starting ? 'starting…'" in page, (
+    "the wait while a microphone opens is shown as a button that nothing answered"
+)
+
 # The camera is a switch too: a grant that can only be given is a page zrb keeps asking for photos
 # after the hand that allowed it has changed its mind. Go pressed the camera button and found no way
 # back on 2026-11-28.
