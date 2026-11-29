@@ -3010,6 +3010,52 @@ assert "postFinal = pcm => {" in fallback and "if (!open || sent >= AHEAD) retur
     fallback.index("postFinal = pcm => {"):], (
     "the fallback drops the closing silence the way it drops old speech, so a release can end nothing"
 )
+# Coming back from a locked screen with her voice on rebuilds the speaker instead of resuming it.
+# Resuming was measured not to bring the sound back: through the installed app on 2026-11-29 the page
+# returned, the context took `resume()` without a word, and nothing was heard until her voice was
+# switched off and on again -- a new graph, and a new ask for the out stream. A context the browser
+# still calls running can be one the device is no longer playing, so the return path has to be the
+# switch's own arrangement.
+wake_path = audio_js[
+    audio_js.index("async function wake("):
+    audio_js.index("addEventListener('visibilitychange'")
+]
+assert "stopEars();" in wake_path and "startEars();" in wake_path, (
+    "a page back from the screen going dark resumes a speaker that reports itself running and plays nothing"
+)
+assert "earsContext.resume()" not in wake_path, (
+    "a return resumes her speaker and stops there, which is the half measured to do nothing"
+)
+# What a lock actually breaks is the response, not the graph: the read that was open when the screen
+# went need never answer again, and `hear` is still waiting on it, so a graph that is running has
+# nothing to play. So a return that finds the graph running asks anew rather than rebuilding --
+# rebuilding would discard the audio the node already holds, and would make a new graph outside a
+# press, which a browser may leave suspended.
+assert "if (context.state === 'running') return reaskEars();" in wake_path, (
+    "a return with a running speaker rebuilds it instead of asking the server for what comes next"
+)
+reask = audio_js[audio_js.index("function reaskEars()"):audio_js.index("function startEars()")]
+assert "earsAbort?.abort();" in reask and "pump(earsAbort.signal, earsGeneration)" in reask, (
+    "the response that may never answer again is kept, so nothing new is ever asked for"
+)
+assert "disconnect()" not in reask and "close()" not in reask, (
+    "the re-ask throws away the graph, and the audio already buffered in it, to get a stream"
+)
+# The graph is rebuilt only when it will not run, which is the one case where a browser may refuse
+# outside a press -- and then the line says so, once, a second later.
+assert "started && earsContext === started" in wake_path, (
+    "the wake's one-second check dereferences a speaker that was never built"
+)
+# And the microphone is the same shape of problem on the way back: a phone that hands the microphone
+# to someone else leaves the track `live` and mutes it rather than ending it, and a muted track sends
+# silence for ever. Ended-or-muted is what says the device took it, and a graph that will not run
+# again is read as the same thing.
+assert "track.readyState !== 'live' || track.muted" in wake_path, (
+    "a microphone the device muted rather than ended is resumed, which is a microphone sending silence"
+)
+assert "micContext === context && context.state !== 'running'" in wake_path, (
+    "a microphone graph the browser will not run again is left holding the switch, so the page says it is listening"
+)
 
 # And chunked, which is what a page streaming its microphone sends: no length to give.
 _, body = listen_once(

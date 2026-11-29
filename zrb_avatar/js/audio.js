@@ -450,6 +450,18 @@ export function createAudio({ onState } = {}) {
     }
   }
 
+  // The out stream, asked for again without touching the graph: the node keeps what it has already
+  // been handed, and the next response carries what comes after it. This is the half a lock breaks
+  // and a resume cannot mend -- the response that was open when the screen went need never answer
+  // again, and `hear` is still waiting on it, so the page would sit with a working graph and nothing
+  // to play. Only the page can end that read, so it ends it here and asks anew.
+  function reaskEars() {
+    if (!hearing) return;
+    earsAbort?.abort();
+    earsAbort = new AbortController();
+    pump(earsAbort.signal, earsGeneration).catch(() => {});
+  }
+
   // On, inside the press that asked for it: the graph is made here, while the key event is still
   // being handled, and only then is the stream asked for behind it. A rejection reaches the page's
   // status line through `failed` -- the point of the whole arrangement is that a page which cannot
@@ -490,22 +502,61 @@ export function createAudio({ onState } = {}) {
 
   // A phone that dims its screen suspends these graphs rather than refusing them: the screen
   // going off is not the user saying no, so neither switch goes off and neither graph may be
-  // left suspended for ever. Measured on a phone on 2026-11-28: the page came back holding a
-  // microphone nothing was feeding, and zrb went on reading a route that stayed silent until the
-  // page was reloaded. Both graphs are asked to run again on return, and a track the device took
-  // with the screen is opened again here, with the same start a press makes -- nothing is pressed
-  // on the way back, which is why this lives beside startMic rather than in a key handler.
+  // left for dead. Measured on a phone on 2026-11-28: the page came back holding a microphone
+  // nothing was feeding, and zrb went on reading a route that stayed silent until the page was
+  // reloaded. The microphone is woken the way a press wakes it -- a track the device took is
+  // opened again, and one it left alone is only resumed. Neither direction waits on the other:
+  // a microphone that had to be opened again used to take her voice's wake down with it.
+  //
+  // The speaker is where a resume alone was measured not to be enough: through the installed app on
+  // 2026-11-29 the page came back, `resume()` answered without a word, and nothing was heard until
+  // her voice was switched off and on again. The graph is not the half that switch repairs --
+  // asking for the out stream again is, and that is the one part a page can do for itself, because
+  // the response it was reading when the screen went need never answer again. So a return resumes
+  // the graph it already has and asks anew: what the node holds is kept, and what comes next
+  // arrives. Only a graph the browser will not run at all is rebuilt, since nothing in it is left
+  // to protect -- and that rebuild is the one thing here a browser may refuse outside a press, so
+  // a graph still not running a second later says so on the line rather than leaving a page that
+  // reports a speaker and plays nothing.
   async function wake() {
     if (listening && micContext) {
-      const taken = !!micStream && micStream.getTracks().every(track => track.readyState === 'ended');
+      // Ended is not the only way a phone takes the microphone: Android leaves the track `live` and
+      // mutes it, and a muted track sends the same silence an ended one does. Either way the device
+      // has handed it to someone else, and only opening a track again gets audio back out of it.
+      const taken = !!micStream && micStream.getTracks().some(
+        track => track.readyState !== 'live' || track.muted,
+      );
       if (taken) {
         stopMic();
         await startMic();
-        return;
+      } else {
+        const context = micContext;
+        await context.resume().catch(() => {});
+        // And a graph that will not run again is a microphone nobody is reading: the press's own
+        // arrangement is a new one, so a return with the switch still on makes one.
+        if (micContext === context && context.state !== 'running') {
+          stopMic();
+          await startMic();
+        }
       }
-      await micContext.resume().catch(() => {});
     }
-    if (hearing && earsContext) await earsContext.resume().catch(() => {});
+    if (hearing && earsContext) {
+      const context = earsContext;
+      await context.resume().catch(() => {});
+      if (earsContext !== context) return; // a press owns her voice by now: not this return's work
+      if (context.state === 'running') return reaskEars(); // alive: what is missing is the stream
+      stopEars();
+      startEars(); // nothing left to keep: a press's own arrangement, made without a press
+      // Said rather than guessed: this is the one path a browser may refuse, and the status line is
+      // where that has to show up rather than in a report of "no sound" with nothing behind it. A
+      // rebuild that failed outright left no graph at all, which is already on that line.
+      const started = earsContext;
+      setTimeout(() => {
+        if (started && earsContext === started && started.state !== 'running') {
+          failed(`speaker: ${started.state} after the screen`);
+        }
+      }, 1000);
+    }
   }
   addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
