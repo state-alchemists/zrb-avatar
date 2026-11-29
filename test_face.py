@@ -487,6 +487,47 @@ assert (
     get_range("/mine.vrm")[1].get("Accept-Ranges") == "bytes"
 ), "a page is never told it may resume"
 
+# And her files are kept rather than sent again. Nothing said so before, and with no tag and no rule
+# a browser has nothing to keep eighteen megabytes of model and seven of animations by: every visit
+# downloaded all of it (Go, 2026-11-29). So a file is answered with a tag the page can ask about, and
+# the asking is answered with a 304 and no body at all.
+def ask_fresh(asked: dict[str, str]) -> tuple[int, dict[str, str], bytes]:
+    client.request("GET", "/mine.vrm", headers=asked)
+    response = client.getresponse()
+    return response.status, dict(response.getheaders()), response.read()
+
+
+status, headers, body = get_range("/mine.vrm")
+tag = headers.get("ETag")
+assert tag and headers.get("Cache-Control") == "no-cache", (
+    "her model arrives with nothing to keep it by, so a reload downloads it whole again"
+)
+assert headers.get("Last-Modified"), "her model says nothing about when it was written"
+status, _, body = ask_fresh({"If-None-Match": tag})
+assert (status, body) == (304, b""), "a file the page already holds is sent again, body and all"
+status, _, body = ask_fresh({"If-None-Match": '"not-the-tag"'})
+assert (status, body) == (200, b"mine"), "a tag that does not match is answered as unchanged"
+status, _, body = ask_fresh({"If-Modified-Since": "Thu, 01 Jan 1970 00:00:00 GMT"})
+assert (status, body) == (200, b"mine"), "a file written after the date asked about is called unchanged"
+status, _, body = ask_fresh({"If-Modified-Since": "Fri, 01 Jan 2100 00:00:00 GMT"})
+assert (status, body) == (304, b""), "a file older than the date asked about is sent again in full"
+status, _, body = ask_fresh({"If-Modified-Since": "not a date"})
+assert (status, body) == (200, b"mine"), "a date that cannot be read is read as a file that changed"
+# A date carries no fractions, so it cannot tell a file written inside the second being asked about
+# from one written before it. That second is answered with the file: a model exported just now must
+# never be called old (review of #41, 2026-11-29).
+stamp = get_range("/mine.vrm")[1]["Last-Modified"]
+status, _, body = ask_fresh({"If-Modified-Since": stamp})
+assert (status, body) == (200, b"mine"), "a file written in the second being asked about is called unchanged"
+# The tag is the file, not the name: a model exported again must not be answered as the one before it.
+(user / "models" / "mine.vrm").write_bytes(b"mine again")
+assert get_range("/mine.vrm")[1]["ETag"] != tag, (
+    "a model written again keeps the tag of the one before it, so a new export is never fetched"
+)
+status, _, body = ask_fresh({"If-None-Match": tag})
+assert (status, body) == (200, b"mine again"), "a new export of her model is answered as unchanged"
+(user / "models" / "mine.vrm").write_bytes(b"mine")  # back, for what follows
+
 # Her notes live beside her model: {"covers": [...]} in <name>.json says what her outfit covers,
 # so a close look at a hoodie is no longer read the same way as one at bare skin. A model with no
 # notes file is a 404, which the page reads as "nothing covered" — today's behaviour without it.

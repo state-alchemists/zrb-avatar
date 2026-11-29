@@ -84,6 +84,8 @@ import sys
 import threading
 import time
 import urllib.parse
+from datetime import timezone
+from email.utils import formatdate, parsedate_to_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import metadata
 from pathlib import Path
@@ -1449,6 +1451,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(ICON_FILES[path].read_bytes(), "image/png")
         # Files are only ever looked up by name in the listings above, never joined from the URL.
         parts = path[1:].split("/")
+        content_type = "application/octet-stream"
         if (
             len(parts) == 2
             and parts[0] == "js"
@@ -1456,9 +1459,9 @@ class Handler(BaseHTTPRequestHandler):
             and NAME.fullmatch(parts[1][:-3])
         ):
             file = HERE / "js" / parts[1]  # the page's modules
-            if file.is_file():
-                return self._send(file.read_bytes(), "text/javascript; charset=utf-8")
-            file = None
+            content_type = "text/javascript; charset=utf-8"
+            if not file.is_file():
+                file = None
         elif len(parts) == 1 and path.endswith(".vrm"):
             file = models().get(parts[0][: -len(".vrm")])
         elif len(parts) == 1 and path.endswith(".json"):
@@ -1471,9 +1474,16 @@ class Handler(BaseHTTPRequestHandler):
             file = None
         if file is None:
             return self.send_error(404)
+        # Her model is eighteen megabytes and her animations seven more, and without a validator a
+        # browser has nothing to keep them by: every visit downloaded all of it again (Go, 2026-11-29).
+        # Now the file is kept and asked about instead -- `no-cache` forbids using the copy without
+        # the question, and the tag below is the answer, 304 with no body when nothing was written.
+        fresh = self._validators(file)
+        if self._still_fresh(file, fresh["ETag"]):
+            return self._not_modified(fresh)
         if path.endswith(".vrm"):  # the one file big enough that a resume is worth asking for
-            return self._send_model(file.read_bytes())
-        self._send(file.read_bytes(), "application/octet-stream")
+            return self._send_model(file.read_bytes(), fresh)
+        self._send(file.read_bytes(), content_type, fresh)
 
     def _length(self, limit: int) -> int | None:
         """The request body's length, or None after answering 400 (not a number, negative) or
@@ -1569,17 +1579,68 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _send_model(self, body: bytes):
+    def _validators(self, file: Path) -> dict[str, str]:
+        """What a browser keeps a file by, and the rule that it must ask before using it.
+
+        The tag is the file's size and the moment it was written: both change when a model or an
+        animation is exported again, and neither changes when a page is merely reloaded -- which is
+        the whole difference between a two-hundred-byte question and twenty-five megabytes of answer.
+        """
+        stat = file.stat()
+        return {
+            "ETag": f'"{stat.st_size:x}-{stat.st_mtime_ns:x}"',
+            "Last-Modified": formatdate(stat.st_mtime, usegmt=True),
+            "Cache-Control": "no-cache",  # kept, but never used without the question
+        }
+
+    def _still_fresh(self, file: Path, tag: str) -> bool:
+        """Whether the one asking already holds this file.
+
+        `If-None-Match` is what every browser that saw an `ETag` sends; the date is the fallback for
+        one that only saw `Last-Modified`. A date carries no fractions, so it cannot tell a file
+        written inside the second being asked about from one written before it -- and rather than
+        call that second unchanged, the file is sent, which is only what it costs when the tag is
+        missing (review of #41, 2026-11-29).
+        """
+        asked = (self.headers.get("If-None-Match") or "").strip()
+        if asked:
+            if asked == "*":
+                return True
+            return tag in [value.strip() for value in asked.split(",")]
+        since = (self.headers.get("If-Modified-Since") or "").strip()
+        if not since:
+            return False
+        try:
+            when = parsedate_to_datetime(since)
+        except (TypeError, ValueError):
+            return False
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        return int(file.stat().st_mtime) < int(when.timestamp())
+
+    def _not_modified(self, extra: dict[str, str]) -> None:
+        """The answer to a file that has not changed: no body, and the same tag to keep."""
+        self.send_response(304)
+        for name, value in extra.items():
+            self.send_header(name, value)
+        self.end_headers()
+
+    def _send_model(self, body: bytes, extra: dict[str, str] | None = None):
         """Her model, or the rest of it when the page asks for a byte range.
 
         A phone whose screen went off drops the connection at whatever it had got — six of eighteen
         megabytes, measured 2026-11-21 — and the page comes back asking for the bytes after those
         rather than for the whole file again. The range is answered `206` with the size it belongs
         to, and the full answer says `Accept-Ranges` so a page knows the question can be asked.
+
+        The tag and the rule to revalidate go on the whole answer only: a part is a page stitching a
+        download back together, not something to put in a cache under the name of the whole file.
         """
         asked = asked_range(self.headers.get("Range"), len(body))
         if asked is None:
-            return self._send(body, "application/octet-stream", {"Accept-Ranges": "bytes"})
+            return self._send(
+                body, "application/octet-stream", {"Accept-Ranges": "bytes", **(extra or {})}
+            )
         start, end = asked
         part = body[start : end + 1]
         self.send_response(206)
