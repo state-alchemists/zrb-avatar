@@ -228,13 +228,15 @@
                 enterkeyhint="send" autocapitalize="sentences" autocorrect="off" autocomplete="off"></textarea>
     </form>
   </div>
-  <!-- A press and a release, not a switch: a page that is zrb's ears hears only what was said on
-       purpose. Her state and the three buttons are the window's too; on a page they lie in a row and
-       the state is the status line above them. -->
+  <!-- A tap that latches, not a press held open (2026-11-29): a phone takes about a second to hand
+       over a microphone, and a hold that ends inside that second cancels the start, so the words went
+       into two or three presses. One tap opens the microphone, the next ends what was said into it.
+       Her state and the three buttons are the window's too; on a page they lie in a row and the state
+       is the status line above them. -->
   <div id="controls">
     <span id="state"></span>
     <span id="buttons">
-      <button type="button" id="talk" aria-label="hold to talk"><span class="icon" aria-hidden="true">🎤</span><span id="talk-label">hold to talk</span></button>
+      <button type="button" id="talk" aria-label="tap to talk"><span class="icon" aria-hidden="true">🎤</span><span id="talk-label">tap to talk</span></button>
       <button type="button" id="voice" aria-label="her voice"><span class="icon" aria-hidden="true">🔇</span><span id="voice-label">voice off</span></button>
       <button type="button" id="lens" aria-label="this page's camera"><span class="icon" aria-hidden="true">📷</span><span id="lens-label">camera off</span></button>
     </span>

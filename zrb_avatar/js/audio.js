@@ -198,7 +198,12 @@ export function createAudio({ onState } = {}) {
   // out of date builds nothing -- there is no node nobody holds, and so none to leave open.
   let earsGeneration = 0;
 
-  const changed = () => onState?.({ mic: listening, ears: hearing, error });
+  // `starting` is said as well as `mic`, because the two are a second or so apart on a phone: the
+  // browser is asked, the graph is made and its worklet is loaded before a word can be captured, and
+  // a press with nothing to show for that wait reads as a button that did not take the press. It is
+  // the same reason a release before the wait ends cancels it (see the talk button): the press is the
+  // whole of the microphone's life here, so it has to look alive from the first moment of it.
+  const changed = () => onState?.({ mic: listening, starting: micStarting, ears: hearing, error });
   // Said out loud rather than swallowed: a microphone the browser refused has to look like a
   // refusal, not like a switch that does nothing. Only when it is something new, since a reader
   // retrying once a second would otherwise say it once a second.
@@ -309,6 +314,7 @@ export function createAudio({ onState } = {}) {
     error = '';
     const generation = ++micGeneration;
     micStarting = true;
+    changed(); // before the first await: the press is answered now, not when the browser has finished
     // What this start opened, closed by this start alone: the fields above may by then hold a later
     // press's microphone, and stopping that one is not cleanup.
     let stream = null, context = null;

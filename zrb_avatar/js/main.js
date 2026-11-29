@@ -302,7 +302,7 @@ function setState(value) {
 // outside `her` because the audio outlives any one model and has to survive the swap, and opened by
 // nothing on load — a browser refuses a microphone and a sound before a gesture, and a refusal reads
 // as a broken page rather than as a browser doing its job. The buttons below are the gesture.
-const talkButton = document.getElementById('talk'); // the microphone without a keyboard, held open by a press
+const talkButton = document.getElementById('talk'); // the microphone without a keyboard, latched by a tap
 const talkLabel = document.getElementById('talk-label'); // its word, which the icon sits beside
 const voiceButton = document.getElementById('voice'); // her voice, without a keyboard to press `m` for
 const voiceLabel = document.getElementById('voice-label');
@@ -325,7 +325,7 @@ let reach = { remote: false, listening: false, name: '' };
 // What this page's own audio last said (see `onState`), read by `paintButtons`, which is the one place
 // the buttons are painted: a refusal, zrb's reach and a camera's grant all change that row, and each
 // of them must not undo what another said.
-let ownAudio = { mic: false, ears: false, error: '' };
+let ownAudio = { mic: false, starting: false, ears: false, error: '' };
 const audio = createAudio({
   // Said on the status line, where a model that will not load says its piece: a microphone the
   // browser refused has to look like a refusal, not like a switch that does nothing.
@@ -350,10 +350,15 @@ function paintButtons() {
   const voiceError = ownAudio.error?.startsWith('speaker') ? ownAudio.error : '';
   if (talkButton) {
     talkButton.disabled = !reach.listening;
-    talkButton.classList.toggle('on', !!ownAudio.mic);
+    // "listening" is true for a press that is still opening, not only for one that has: a phone takes
+    // a second to hand over a microphone, and a button that says nothing meanwhile reads as a press
+    // that did not land -- reported on 2026-11-29 as needing two or three presses before a word went
+    // in. The word is the only difference, since both states are the press in progress.
+    talkButton.classList.toggle('on', !!(ownAudio.mic || ownAudio.starting));
     talkLabel.textContent = micError ? 'refused'
       : ownAudio.mic ? 'listening…'
-      : reach.listening ? 'hold to talk'
+      : ownAudio.starting ? 'starting…'
+      : reach.listening ? 'tap to talk'
       : reach.remote ? `${who} isn't listening` : `${who} can't hear you`;
   }
   if (voiceButton) {
@@ -531,36 +536,28 @@ addEventListener('keydown', e => {
 // And both are let go when the page goes away, for the same reason: a graph and a request that only
 // the page can end do not end themselves.
 addEventListener('pagehide', () => audio.stop());
-// Hold to talk, for the hand that has no keyboard: a press is the gesture a browser wants, and letting
-// go closes the microphone, so zrb hears only what was said on purpose. Her voice is the button beside
-// it, not this one: a mute that the microphone quietly undid would be no mute at all.
+// Talk, for the hand that has no keyboard: one tap opens the microphone and the next ends what was
+// said into it. It was a press and a release until the phone showed what that costs on 2026-11-29 --
+// the browser takes about a second to hand over a microphone, a release inside that second cancels the
+// start, and a button with nothing to show for the wait reads as a press nobody heard, so the same words
+// went into two or three presses and the first one put the keypad away. A tap the page keeps until it
+// is told otherwise is what a phone's hand expects, and it is the same one on the window. Her voice is
+// the button beside it, not this one: a mute that the microphone quietly undid would be no mute at all.
 if (talkButton) {
-  // Whether the microphone that is open belongs to this press: `m` or the voice button may have opened
-  // one that outlives it, and a window that lost the cursor mid-hold must not close a microphone nobody
-  // let go of. So a press records whether it opened one, and only that press closes it.
-  let holding = false, owned = false;
-  const hold = () => {
-    holding = true;
-    owned = !audio.listening;
-    audio.startMic();
-  };
-  const letGo = () => {
-    if (!holding) return;
-    holding = false;
-    // `stopMic` cancels a start that is still on its way as well as one that is running: releasing the
-    // button while the browser is still asking for the microphone used to leave that start to finish,
-    // and the microphone stayed open with the button up. The press owns the start, so it ends it.
-    if (owned) audio.stopMic();
-    owned = false;
-  };
   talkButton.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
-    talkButton.setPointerCapture(e.pointerId); // the release is heard even off the button
-    hold();
+    // The press is the page's, not the browser's: a tap that moves focus off the box makes a phone put
+    // its keyboard away, and the box is how a line is typed without a terminal in reach. Cancelling this
+    // one event is all it takes; the press itself is still the page's.
+    e.preventDefault();
+    audio.toggleMic();
   });
-  talkButton.addEventListener('pointerup', letGo);
-  talkButton.addEventListener('pointercancel', letGo);
-  addEventListener('blur', letGo); // a press that lost the pointer stops what it opened, and nothing else
+  // A latched microphone has no finger on it to let go, so a page that loses the window ends it -- but
+  // only one that is already open: the browser's own permission prompt takes the window's focus on the
+  // first tap ever, and a guard that also stopped a start would cancel the very press that asked for it.
+  addEventListener('blur', () => {
+    if (audio.listening) audio.stopMic();
+  });
 }
 // And an app that passes clicks through must take the ones that land on a control: without this the
 // talk button is a button the window sends to whatever is behind it.

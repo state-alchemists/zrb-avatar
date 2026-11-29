@@ -402,11 +402,15 @@ do not commit or share them.
 ### Using it
 
 - **Move**: drag her. **Close**: Alt+F4 on Windows, Cmd+Q on macOS.
-- **Talk**: hold the talk button. On a page it is along the foot with the rest; in the window it is
+- **Talk**: tap the talk button. On a page it is along the foot with the rest; in the window it is
   placed beside her feet, on the side of her that is on the screen, and it moves only when she has
-  moved far enough to matter. The microphone is open while it is held and shut when it is let go.
+  moved far enough to matter. One tap opens the microphone and the next ends what was said into it;
+  the page says `starting…` while the browser is handing it over, so a tap is never a tap that looks
+  like it did not land. It was a press and a release until a phone showed the cost of that on
+  2026-11-29: about a second to hand over a microphone, and a finger lifted inside that second
+  cancelled the start.
   Her voice has its own button beside it: the first press is the gesture a browser wants before any
-  sound at all, and it then stays on until you turn it off — holding the talk button never turns it
+  sound at all, and it then stays on until you turn it off — tapping the talk button never turns it
   back on, so a muted window stays muted. The window also always shows what she is doing, and a
   button for the camera.
 - **Keys**: click the window first, then press — a browser gives no microphone and makes no sound
@@ -419,7 +423,7 @@ do not commit or share them.
 | Key | What it does |
 | --- | --- |
 | `m` | Microphone and speaker at once: zrb hears this device, and her voice comes out of it. Again turns both off. |
-| *hold* | The talk button: the microphone, for as long as it is held. Her voice is not touched by it. On a page it lies along the foot with the other two, in the window they are stacked beside her feet. |
+| *talk* | The talk button: the microphone, opened by one tap and ended by the next. Her voice is not touched by it. On a page it lies along the foot with the other two, in the window they are stacked beside her feet. |
 | *voice* | The button beside it: her voice on or off. The press is the gesture a browser wants before any sound at all; after that it stays on until you turn it off, or until the page is reloaded. |
 | `c` | Allow this page's camera, so zrb can ask for a photo by name (`/photo phone-back`, `zrb-avatar frame`). The hint then reads how many cameras it found: the press is a grant, not a stream. It is also the camera button, on the page and in the window, and a second press there takes the names back. |
 | *type* | A page's box along its bottom edge: a line typed there is a message to zrb, sent with Enter, and it arrives as a turn. It is a textarea, so a long thought wraps; Shift+Enter is a newline. It is how a phone talks to her with no terminal in reach. |
