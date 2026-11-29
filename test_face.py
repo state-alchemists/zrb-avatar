@@ -1591,7 +1591,10 @@ server.ANIM_DIRS = [server.HERE / "anim"]
 
 # Every state the page shows has either its own pool or the idles to fall back to: motion.js loops
 # `idle` for a pool with no clip in it, which is what keeps a home folder that lost one working.
-page = (server.HERE / "js" / "main.js").read_text()
+# Read as UTF-8, not the platform's default: the page's words carry `…` and emoji, and a Windows
+# console decoding them as cp1252 turns them into something no assertion can match (the run of
+# 2026-11-29 failed here on the button's `starting…`).
+page = (server.HERE / "js" / "main.js").read_text(encoding="utf-8")
 states = re.findall(r"(\w+)\s*:", re.search(r"const LOOK = \{(.*?)\}", page).group(1))
 for state in [*states, "dance", "actions"]:
     have = server.anims()
