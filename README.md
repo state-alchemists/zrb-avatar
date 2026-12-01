@@ -664,6 +664,46 @@ A capture that names no device is this machine's camera even so — the presence
 `zrb_init.py:504` is taken that way — and only a named one is asked of the page, as in
 `/photo back camera`. `src/zrb/llm/camera/backend/auto.py:23` is where that rule is written.
 
+### A question on the page
+
+A question can be put on the page and answered there, not only in the terminal. zrb posts it to
+`/event`:
+
+```json
+{"type": "choice", "id": "q-1", "question": "Which branch?", "header": "merge",
+ "options": [{"label": "main", "description": ""},
+             {"label": "release", "description": "the one the app runs"}],
+ "total": 2, "index": 1}
+```
+
+`question` and `options` are what a page needs. `header` is a short label above the question,
+`description` sits under the label it belongs to, and `total` and `index` are 1-based so the
+panel can say "2 of 3" while zrb asks a run of them. Every open page paints one button per
+option; a press posts the answer back by the id the question came with, and takes the panel down
+first, so a second press cannot answer twice:
+
+```json
+{"type": "answer", "id": "q-1", "choice": "release"}
+```
+
+One question is pending at a time: a new `choice` replaces the pending one, and the waiter the
+replaced one had is released with no answer rather than left asleep. An answer whose id is not
+the pending question's is ignored and answered `204` — the same rule a stale view follows — and
+so is an answer that arrives with no question pending. A page that connects or reloads while a
+question waits is handed it again beside the conversation, since zrb is holding a turn open for
+that answer.
+
+A question that ends — answered on one page, or withdrawn — is sent to every page as
+`{"type": "choice", "id": "...", "closed": true}`, which takes down the panel that question put up
+and leaves a newer one alone. Two pages are normal (the laptop and the phone) and only one of them
+can be pressed; a panel left up on the other would offer a press that answers nothing. Which option
+was chosen is not sent to the other pages: that is between the page pressed and zrb.
+
+Nothing here reads the question or judges the answer: which options to offer, and what a label
+means, are zrb's. This side paints the panel (`#choice` in `zrb_avatar/face.html`, `showChoice` and
+`answerChoice` in `zrb_avatar/js/main.js`) and keeps the pending question (`ask_choice`,
+`answer_choice`, `wait_for_answer` and `close_choice` in `zrb_avatar/server.py`).
+
 ### zrb settings it depends on
 
 | Setting | Why it matters |

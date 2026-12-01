@@ -117,6 +117,37 @@
     background: rgba(60, 200, 255, .12); border: 1px solid rgba(60, 200, 255, .28);
     border-radius: 12px; padding: 6px 10px;
   }
+  /* A question zrb is waiting on: the page is the second place one can be answered, and the only one with
+     a hand on it -- a phone in the room has no terminal in reach. The options are buttons rather than a
+     list of words, because an answer is a press and a press needs a target; the panel takes its own
+     backdrop, as the sheet does, since it floats over her and a line of words over her boots is
+     unreadable. Hidden until a question arrives, and taken down by the press that answers it. */
+  #choice {
+    pointer-events: auto; box-sizing: border-box; width: 100%;
+    display: flex; flex-direction: column; gap: 6px;
+    background: rgba(10, 10, 16, .9); border: 1px solid rgba(60, 200, 255, .35);
+    border-radius: 14px; padding: 10px 12px;
+    color: #e8f4ff; font: 13px/1.5 -apple-system, system-ui, sans-serif;
+  }
+  /* `hidden` is the browser's own rule, and the `display` above would take it away: a page nobody is
+     asking a question has no box on screen. */
+  #choice[hidden] { display: none; }
+  #choice-header:empty, #choice-count:empty { display: none; }
+  #choice-header {
+    margin: 0; color: var(--glow);
+    font: 600 11px/1.4 monospace; text-transform: uppercase; letter-spacing: .04em;
+  }
+  #choice-question { margin: 0; white-space: pre-wrap; }
+  #choice-options { display: flex; flex-direction: column; gap: 6px; }
+  #choice-options button {
+    pointer-events: auto; cursor: pointer; text-align: left;
+    font: 13px/1.45 monospace; color: #eaf6ff; background: rgba(60, 200, 255, .1);
+    border: 1px solid rgba(60, 200, 255, .35); border-radius: 10px; padding: 6px 10px;
+  }
+  #choice-options button:hover { border-color: var(--glow); background: rgba(60, 200, 255, .18); }
+  /* A note under the option it belongs to: what the label means, when zrb has more to say than a name. */
+  #choice-options .description { display: block; color: #9fb6c9; font-size: 11px; }
+  #choice-count { margin: 0; color: #7d94ad; font: 11px/1.4 monospace; text-align: right; }
   /* The foot of the window: the app hides the manual, so the row carries the things a hand needs
      without it -- what she is doing, the microphone, her voice, the camera, and the screen's own light --
      and they stay in sight rather than waiting to be asked for. A page says those two on its status line
@@ -218,6 +249,17 @@
     <button type="button" id="history-handle" aria-expanded="false" aria-controls="history-log" hidden></button>
     <div id="history-log" role="log" aria-live="polite"></div>
     <button type="button" id="history-new" hidden>↓ newer</button>
+  </section>
+  <!-- A question zrb is waiting on, and the answer it takes: one button per option, built from the
+       `choice` event (js/main.js), and a press posts the chosen label back with the question's own id.
+       Hidden until a question arrives, and taken down by the press that answers it -- a question nothing
+       is waiting for is a panel that would answer into nothing. Announced when it appears: a question
+       nobody is told about is a turn that waits for ever. -->
+  <section id="choice" aria-label="a question waiting for an answer" aria-live="assertive" hidden>
+    <p id="choice-header"></p>
+    <p id="choice-question"></p>
+    <span id="choice-options"></span>
+    <p id="choice-count"></p>
   </section>
   <!-- The typing box, on the page it works on: a phone's keyboard is how a line reaches zrb with no
        terminal in reach. There is no hint naming keys here any more — the row of buttons below is the
