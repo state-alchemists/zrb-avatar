@@ -241,6 +241,12 @@ written down whether or not she is allowed to speak, and one line of it goes in 
   in for a face; `idle` reads how long since the keyboard or mouse last moved, which lights nothing
   and needs no photograph (on WSL that is the Windows session's own clock). Both are guesses, so
   the line reports them as guesses and never claims to have seen a face; with `off` nothing looks.
+- **What the window holds outlives a restart.** The camera's angle is the page's, remembered between
+  visits, and a page that loads says the framing it came back to once — as a *replay*, which fills the
+  view in and leaves the count where it was. So a zrb that restarted, or a server that started after
+  the page did, opens on the framing she is actually shown in rather than on `camera: nothing reported
+  yet`; and nothing moved for it, so a replay is never a turn (`view` above) and never a look her body
+  answers.
 
 ## Who moves her
 
@@ -415,7 +421,9 @@ do not commit or share them.
   button for the camera.
 - **Keys**: click the window first, then press — a browser gives no microphone and makes no sound
   until the page has been touched, and a key pressed into a window that never had focus is not
-  heard at all. The page lists these keys along its bottom edge. The camera's angle is remembered.
+  heard at all. The page lists these keys along its bottom edge. The camera's angle is remembered, and
+  a page that loads says it again to the server, so zrb still knows what the window holds after either
+  one of them restarted.
 - **Clicks** go through the see-through window to whatever is behind it, except on her and on its own
   controls (Windows and macOS). Linux cannot pass the mouse through, so the whole window takes clicks
   there.

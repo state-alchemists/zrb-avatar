@@ -1037,6 +1037,38 @@ try:
 finally:
     server.REFLEX = reflex
 
+# A page that loads says the framing it restored, and says it as a replay. The window shows it with no
+# gesture behind it, so it fills the view in and leaves `n` where it was: a new `n` is what makes a view
+# a turn (zrb_init's view_turn) and what her cover answers instead of a reply, and nothing moved here
+# for anything to answer. The reflex is on for this one, since a shy view is exactly what a replay must
+# not be mistaken for.
+saved_view, saved_pose, reflex = dict(server._view), dict(server._pose), server.REFLEX
+server.REFLEX = True
+try:
+    assert server.agreed("cover") is True  # or her body would stay still for the wrong reason
+    assert (
+        post_event(
+            '{"type":"view","part":"hips","side":"below","close":true,"shy":true,"replay":true}'
+        )
+        == 204
+    )
+    # The count is still the one look that was taken, and the flag is not kept: what is kept is a view.
+    assert json.loads(get("/view")[1]) == {
+        "type": "view",
+        "part": "hips",
+        "side": "below",
+        "close": True,
+        "shy": True,
+        "n": 1,
+    }
+    assert server._pose == {}  # nothing answered the look the replay describes
+finally:
+    server.REFLEX = reflex
+    server._view.clear()
+    server._view.update(saved_view)
+    server._pose.clear()
+    server._pose.update(saved_pose)
+
 # A blink she chose is relayed and forgotten, like a pose: a page that reloads does not start with
 # her eyes shut for a blink that has already happened.
 assert post_event('{"type":"blink","eyes":"right","seconds":0.3}') == 204
@@ -1798,6 +1830,20 @@ assert "if (desktop.takes(e)) return;" in page, "a press that moves her window a
 assert "if (her.framing.onPointerMove(e)) her.view.notice();" in page, (
     "a drag tells zrb the view it started at, not the one it ended on"
 )
+# And a page that loads already holds her framing -- the camera's view is remembered (framing.js) -- so it
+# says it once, as a replay. Without that, a server restarted since holds nothing and a zrb started since
+# was told nothing, while she stands plainly framed; with the count kept, nothing mistakes it for a look.
+view_js = (server.HERE / "js" / "view.js").read_text()
+assert "restored() {" in view_js and "camera.updateMatrixWorld(true)" in view_js, (
+    "the framing a page restored is never read, so nothing can report it"
+)
+assert "const restored = view.restored();" in page and "reportView(restored, { replay: true });" in page, (
+    "a page that loaded says nothing about the framing it came back to"
+)
+assert page.index("frame = framing.frame;\n  frame();") < page.index("view.restored()"), (
+    "the restored framing is read before the camera is put back where it was"
+)
+assert "reportView(seen);" in page, "a settled look no longer reaches the server at all"
 assert "touch-action: none" in page_html, "the browser takes the drag for a scroll of the page"
 # The camera is a switch on both, so a press says what it did: "camera on" once the names are published,
 # "camera off" after the second press. The page used to carry its own `c` button and its own sentence in
@@ -2640,6 +2686,54 @@ async def _sensing_goes_on_during_a_turn():
 
 
 assert asyncio.run(_sensing_goes_on_during_a_turn()) == ("tara-office", True)
+
+# A restarted zrb adopts the view the server already holds: the framing a page restored, and says again
+# on load as a replay. That is knowledge, like the avatar and the music in the same loop, and never a
+# turn -- nothing was moved, so there is nothing to answer. A shy close-up is the sharp end of it, and
+# every gate is left open here, so only the count can keep the turn away.
+_held_view = {
+    "type": "view",
+    "part": "chest",
+    "side": "front",
+    "close": True,
+    "shy": True,
+    "shows": 0.5,
+    "n": 7,
+}
+
+
+async def _the_view_the_server_holds_is_knowledge():
+    saved_face, saved_companion = dict(face_zrb._face), dict(face_zrb._companion)
+    saved_ask, saved_talk = face_zrb.ask, face_zrb.TALK_FIRST
+    answers = {"view": dict(_held_view)}
+    face_zrb._face.update({"view": {}, "view_at": None})
+    face_zrb._companion.update({"busy": False, "last_view": 0.0})
+    face_zrb.TALK_FIRST = {"view"}
+    face_zrb.ask = lambda name, *_, **__: answers.get(name)
+    turns = asyncio.Queue()
+    polling = asyncio.create_task(face_zrb.sense_poll(turns))
+    try:
+        await asyncio.sleep(1.5)  # what the server holds at startup, then a tick saying the same
+        first = (dict(face_zrb._face["view"]), face_zrb._face["view_at"], turns.empty())
+        # And the same framing arriving later, from a page that loaded after zrb: a replay keeps the
+        # count it found, so `n` alone would never bring it in and it would never be learned at all.
+        answers["view"] = {**_held_view, "part": "hips", "n": 7}
+        await asyncio.sleep(1.5)
+        later = (dict(face_zrb._face["view"]), face_zrb._face["view_at"], turns.empty())
+        return first, later
+    finally:
+        polling.cancel()
+        face_zrb.ask, face_zrb.TALK_FIRST = saved_ask, saved_talk
+        face_zrb._face.clear()
+        face_zrb._face.update(saved_face)
+        face_zrb._companion.clear()
+        face_zrb._companion.update(saved_companion)
+
+
+assert asyncio.run(_the_view_the_server_holds_is_knowledge()) == (
+    (_held_view, None, True),  # adopted, no time claimed for it, and no turn offered
+    ({**_held_view, "part": "hips"}, None, True),  # and a replay the same: knowledge, not a turn
+)
 
 # Her own switches, through the tool and back: the round trip to the server is the point, so this
 # is not a mock. And the greeting hook asks before it plays, which is the one switch zrb acts on.

@@ -453,6 +453,19 @@ def _worth_saying_back(
 PRESENCE_SOURCES = {"off": None, "size": "photo size", "idle": "input idle"}
 
 
+def _framing(view: dict | None) -> tuple:
+    """What a view says the window holds, without its counters.
+
+    Two events with the same framing are the same thing seen, however many times the page has said
+    it: a look the user took, then a page that loaded and said its restored framing again (a replay,
+    js/main.js). Empty for a view with nothing to say -- a poll that failed, or a server that has
+    never been told -- so an answer that says nothing changes nothing.
+    """
+    if not isinstance(view, dict) or not view.get("part"):
+        return ()
+    return tuple(view.get(name) for name in ("part", "side", "close", "shy", "shows"))
+
+
 def view_turn(view: dict) -> str | None:
     """What to tell her about a view the page reported, or None when it is nothing to react to."""
     if not view.get("shy"):
@@ -509,7 +522,16 @@ async def sense_poll(turns: asyncio.Queue) -> None:
 
 
 async def _sense_loop(turns: asyncio.Queue, watcher: LastInput | None) -> None:
-    seen = (await asyncio.to_thread(ask, "view") or {}).get("n")
+    held = await asyncio.to_thread(ask, "view") or {}
+    seen = held.get("n")
+    # What the server already holds is what the window already holds: the last framing it was told,
+    # and a page that loads says its restored one again (a replay, js/main.js). A zrb that started
+    # without adopting it read "camera: nothing reported yet" in front of a window that plainly held
+    # the user's framing. Written down as knowledge, like the avatar and the music below, and no
+    # turn offered for it: nothing was moved, so there is nothing to answer. No time is claimed for
+    # it either -- this process did not see it arrive.
+    if _framing(held):
+        _face["view"] = dict(held)
     source = PRESENCE_SOURCES.get(PRESENCE) or ""
     # Only what will look, and only what that look needs: a photo opens the camera, a clock
     # does not.
@@ -540,10 +562,18 @@ async def _sense_loop(turns: asyncio.Queue, watcher: LastInput | None) -> None:
             },
         )
         view = await asyncio.to_thread(ask, "view")
-        if view and view.get("n") != seen:
+        framing = _framing(view)  # empty when the poll failed, or the server has nothing to say
+        if framing and framing != _framing(_face["view"]):
+            # The window holds something else now. A new `n` is a look somebody just took; the same
+            # one said again is a page reporting what it already held, which is knowledge and not a
+            # turn. Not knowing the last `n` is not knowing it was new, so the first view this
+            # process sees is written down and left alone.
+            looked = isinstance(seen, int) and view.get("n") != seen
             seen = view.get("n")
-            _face["view"], _face["view_at"] = dict(view), now
-            text = view_turn(view)
+            _face["view"] = dict(view)
+            if looked:
+                _face["view_at"] = now
+            text = view_turn(view) if looked else None
             # As before: her answer to what the user just did, outside the waking hours and the
             # long cooldown the other two keep.
             if (

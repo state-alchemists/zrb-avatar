@@ -68,5 +68,14 @@ export function createView(vrm, camera, settled, covers = []) {
     },
     // Another model took her place: a view still settling would read this one's bones.
     dispose() { clearTimeout(timer); },
+    // What the window shows once the camera is where this visit left it, with no key pressed: the
+    // page sends it once at load as a replay (main.js), so what zrb knows survives its own restart.
+    // The matrices are forced because nothing has drawn since the camera was put there, and both
+    // readings below are of the last draw otherwise.
+    restored() {
+      vrm.scene.updateMatrixWorld(true);
+      camera.updateMatrixWorld(true); // which is also the inverse `project` reads
+      return read();
+    },
   };
 }

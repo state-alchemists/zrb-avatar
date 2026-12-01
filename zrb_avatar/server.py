@@ -1305,6 +1305,27 @@ def _accepts_view(event: dict) -> bool:
     return seq > seen_seq
 
 
+def _take_view(event: dict) -> None:
+    """Write a view down as what the window holds, counting it as a look unless it says it is a replay.
+
+    A page that loads says the framing it came back to — the camera's angle is remembered (`view` in
+    js/framing.js), so what the window shows needs no gesture to be true — and it says it as a
+    `replay`, because this server lost the last one with the page it belonged to and a zrb that is
+    starting has never been told. That is what the window holds rather than a look somebody just
+    took, so it keeps `n` where it is: a new `n` is what makes a view a turn (zrb_init's
+    `view_turn`) and what her cover answers instead of a reply (`_answer_a_refused_look`, which the
+    caller keeps a replay away from). The flag itself is not kept — what is kept is a view. The
+    caller holds `_view_lock` and has already found the event newer than what it has.
+    """
+    if event.get("replay"):
+        _view.update(
+            {name: value for name, value in event.items() if name != "replay"},
+            n=_view["n"],
+        )
+    else:
+        _view.update(event, n=_view["n"] + 1)
+
+
 def _answer_a_refused_look(shy: bool) -> None:
     """Cover her, or let her go, as the look on her turns into one she has said no to.
 
@@ -1750,8 +1771,10 @@ class Handler(BaseHTTPRequestHandler):
             with _view_lock:
                 newer = _accepts_view(event)
                 if newer:
-                    _view.update(event, n=_view["n"] + 1)
-            if newer:  # a view that arrives after a newer one was seen says nothing at all
+                    _take_view(event)
+            if newer and not event.get("replay"):
+                # A view that arrives after a newer one was seen says nothing at all, and a replay
+                # is what the window holds rather than a look: neither has an answer to give.
                 _answer_a_refused_look(bool(event.get("shy")))
             self.send_response(204)
             self.end_headers()
