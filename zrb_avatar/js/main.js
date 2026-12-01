@@ -414,6 +414,9 @@ function paintButtons() {
     litButton.classList.toggle('on', wantsLit);
     litIcon.textContent = wantsLit ? '💡' : '🌙'; // the icon says it before the word does
     litLabel.textContent = wantsLit ? 'stays lit' : 'screen dims';
+    // The name a screen reader says has to move with the word, or the switch reads
+    // the same in both states and cannot be told on from off.
+    litButton.setAttribute('aria-label', wantsLit ? 'stays lit' : 'screen dims');
   }
 }
 // Before zrb has said anything — and for as long as it says nothing — the row says that nothing can

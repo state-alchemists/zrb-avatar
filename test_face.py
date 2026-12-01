@@ -1936,6 +1936,10 @@ assert "litLabel.textContent = wantsLit ? 'stays lit' : 'screen dims';" in page,
 assert "litIcon.textContent = wantsLit ? '💡' : '🌙';" in page, (
     "the screen's switch wears one icon in both states, so the row does not say which one it is in"
 )
+assert "litButton.setAttribute('aria-label', wantsLit ? 'stays lit' : 'screen dims');" in page, (
+    "the name a screen reader says is fixed, so the switch reads the same on and off to a reader"
+    " who cannot see the icon or the word"
+)
 assert "wantsLit = !wantsLit;" in page and "holdAwake('lit', wantsLit);" in page, (
     "the screen's switch is not counted as a reason, so another reason's release takes back a screen"
     " someone asked for"
