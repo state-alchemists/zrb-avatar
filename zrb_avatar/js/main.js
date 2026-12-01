@@ -179,16 +179,33 @@ function sleepAgain() {
   Promise.resolve(held?.release()).catch(() => {});
 }
 // Every reason the screen has to stay on, counted rather than toggled, so two of them overlapping
-// cannot switch each other off: a model on its way, her microphone open or opening, and her voice
-// speaking. Held only for those, because a screen that dims in the middle of an answer takes her voice
-// with it -- reported from the phone on 2026-11-29 -- while a screen that never dims is a phone found
-// flat at noon (Go, 2026-11-29).
+// cannot switch each other off: a model on its way, her microphone open or opening, her voice speaking,
+// and -- the one a hand owns rather than the page -- the switch below (`litButton`). Held only for
+// those, because a screen that dims in the middle of an answer takes her voice with it -- reported from
+// the phone on 2026-11-29 -- while a screen that never dims is a phone found flat at noon (Go,
+// 2026-11-29).
 const awakeFor = new Set();
 function syncAwake() { if (awakeFor.size) wakeUp(); else sleepAgain(); }
 function holdAwake(reason, on) {
   if (on) awakeFor.add(reason); else awakeFor.delete(reason);
   syncAwake();
 }
+// The screen's light, for the hand that wants her lit while nothing is being said. Off until it is asked
+// for, and asked for once: the choice outlives the page in its own storage, because a switch that is off
+// again after every reload is a switch pressed on every reload. The system still takes the lock away
+// when the page hides and `askAwake` asks for it again on the way back, so this buys a lit screen while
+// the page is in front and never a screen woken from dark, which no page can do. A browser that will not
+// keep the choice is a browser whose page still works: the switch then holds for this visit and is
+// forgotten, which is the same answer `askAwake` gives to a browser that will not hold the lock.
+const LIT_KEY = 'zrb-avatar.stays-lit';
+function rememberedLit() {
+  try { return localStorage.getItem(LIT_KEY) === '1'; } catch { return false; }
+}
+function rememberLit(on) {
+  try { localStorage.setItem(LIT_KEY, on ? '1' : '0'); } catch {}
+}
+let wantsLit = rememberedLit();
+holdAwake('lit', wantsLit); // a switch left on in an earlier visit is already on for this one
 // The bytes of `url`, asking for the rest each time the link goes quiet. A stall is not an error:
 // the fetch has not failed, it has stopped moving, and what already arrived is worth keeping.
 async function fetchBytes(url, say) {
@@ -323,6 +340,9 @@ const voiceLabel = document.getElementById('voice-label');
 const voiceIcon = document.querySelector('#voice .icon'); // a speaker with a bar through it while off
 const lensButton = document.getElementById('lens'); // the camera, for a hand with no `c` to press
 const lensLabel = document.getElementById('lens-label');
+const litButton = document.getElementById('lit'); // the screen's own light, the one reason a hand owns
+const litLabel = document.getElementById('lit-label');
+const litIcon = document.querySelector('#lit .icon'); // a moon while it dims, a bulb while it stays
 const stateLabel = document.getElementById('state'); // what she is doing, in the window's own row
 const controlsRow = document.getElementById('controls'); // that row, placed beside her feet
 // What zrb can do with this page, as zrb says so itself (the `voice` event, and the replay a page gets
@@ -386,6 +406,14 @@ function paintButtons() {
     // A camera zrb cannot ask this page for is a grant with nothing behind it: `/frame` goes to the
     // server its voice names, so with the voice elsewhere these names are names nobody asks.
     lensButton.disabled = !reach.remote;
+  }
+  if (litButton) {
+    // The one press on this row that asks zrb for nothing: it is this page's own screen, so it is never
+    // disabled, and it starts at what the page already does — let the screen dim — until a hand says
+    // otherwise (see `wantsLit`).
+    litButton.classList.toggle('on', wantsLit);
+    litIcon.textContent = wantsLit ? '💡' : '🌙'; // the icon says it before the word does
+    litLabel.textContent = wantsLit ? 'stays lit' : 'screen dims';
   }
 }
 // Before zrb has said anything — and for as long as it says nothing — the row says that nothing can
@@ -597,6 +625,18 @@ if (lensButton) {
 // see and choose — a mute the next press quietly undid would be no mute.
 if (voiceButton) {
   voiceButton.addEventListener('click', () => (audio.hearing ? audio.stopEars() : audio.startEars()));
+}
+// And the screen's own light, the fourth reason and the only one a hand can take back: it joins the
+// same Set as the three the page decides, so a download ending or a turn finishing cannot switch it
+// off, and it goes into the page's storage so the next load starts where this one was left. The lock it
+// holds is the same lock, asked for by the same `askAwake`, with the same answer to a page that hides.
+if (litButton) {
+  litButton.addEventListener('click', () => {
+    wantsLit = !wantsLit;
+    rememberLit(wantsLit);
+    holdAwake('lit', wantsLit);
+    paintButtons();
+  });
 }
 // A tap on her is the page's, and the canvas refuses the browser's own gestures; the row of buttons is
 // the gesture a browser asks for before a microphone, a sound or a camera.

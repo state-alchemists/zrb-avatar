@@ -117,16 +117,16 @@
     background: rgba(60, 200, 255, .12); border: 1px solid rgba(60, 200, 255, .28);
     border-radius: 12px; padding: 6px 10px;
   }
-  /* The foot of the window: the app hides the manual, so the row carries the three things a hand needs
-     without it -- what she is doing, the microphone, and the camera -- and they stay in sight rather
-     than waiting to be asked for. A page says those two on its status line and in its own keys, and
-     hides them here.
+  /* The foot of the window: the app hides the manual, so the row carries the things a hand needs
+     without it -- what she is doing, the microphone, her voice, the camera, and the screen's own light --
+     and they stay in sight rather than waiting to be asked for. A page says those two on its status line
+     and in its own keys, and hides them here.
      The window has no corner of its own -- a corner of a see-through window is somebody else's
      document -- so js/main.js places the row against the model's own feet, on the side of it that is
      on the screen. Until it has loaded, and when there is no place to put it, it sits here. */
   #controls { display: flex; gap: 6px; align-items: center; pointer-events: none; }
-  /* In the window the three are one under the other; on a page they lie along the foot in a row, the
-     way a phone's own bar does. The same three either way: the page has no separate `m` and `c`
+  /* In the window the four are one under the other; on a page they lie along the foot in a row, the
+     way a phone's own bar does. The same four either way: the page has no separate `m` and `c`
      buttons in its hint any more. */
   #buttons { display: flex; flex-direction: row; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; }
   html.app #buttons { flex-direction: column; flex-wrap: nowrap; gap: 4px; align-items: stretch; }
@@ -150,8 +150,8 @@
     border-radius: 99px; padding: 2px 10px;
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   }
-  /* An icon beside the word, so the row is read before it is read: a microphone, a speaker, a camera.
-     Decorative -- the button's own label is what a screen reader says. */
+  /* An icon beside the word, so the row is read before it is read: a microphone, a speaker, a camera,
+     a screen. Decorative -- the button's own label is what a screen reader says. */
   #controls .icon { font-size: 13px; line-height: 1; }
   #controls button:hover { border-color: rgba(143, 168, 196, .72); }
   #controls button:active, #controls button.on {
@@ -231,7 +231,7 @@
   <!-- A tap that latches, not a press held open (2026-11-29): a phone takes about a second to hand
        over a microphone, and a hold that ends inside that second cancels the start, so the words went
        into two or three presses. One tap opens the microphone, the next ends what was said into it.
-       Her state and the three buttons are the window's too; on a page they lie in a row and the state
+       Her state and the four buttons are the window's too; on a page they lie in a row and the state
        is the status line above them. -->
   <div id="controls">
     <span id="state"></span>
@@ -239,6 +239,7 @@
       <button type="button" id="talk" aria-label="tap to talk"><span class="icon" aria-hidden="true">🎤</span><span id="talk-label">tap to talk</span></button>
       <button type="button" id="voice" aria-label="her voice"><span class="icon" aria-hidden="true">🔇</span><span id="voice-label">voice off</span></button>
       <button type="button" id="lens" aria-label="this page's camera"><span class="icon" aria-hidden="true">📷</span><span id="lens-label">camera off</span></button>
+      <button type="button" id="lit" aria-label="this page's screen"><span class="icon" aria-hidden="true">🌙</span><span id="lit-label">screen dims</span></button>
     </span>
   </div>
 </div>

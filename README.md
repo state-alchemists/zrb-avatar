@@ -411,8 +411,8 @@ do not commit or share them.
   cancelled the start.
   Her voice has its own button beside it: the first press is the gesture a browser wants before any
   sound at all, and it then stays on until you turn it off — tapping the talk button never turns it
-  back on, so a muted window stays muted. The window also always shows what she is doing, and a
-  button for the camera.
+  back on, so a muted window stays muted. The window also always shows what she is doing, and the
+  buttons for the camera and the screen's own light.
 - **Keys**: click the window first, then press — a browser gives no microphone and makes no sound
   until the page has been touched, and a key pressed into a window that never had focus is not
   heard at all. The page lists these keys along its bottom edge. The camera's angle is remembered.
@@ -423,9 +423,10 @@ do not commit or share them.
 | Key | What it does |
 | --- | --- |
 | `m` | Microphone and speaker at once: zrb hears this device, and her voice comes out of it. Again turns both off. |
-| *talk* | The talk button: the microphone, opened by one tap and ended by the next. Her voice is not touched by it. On a page it lies along the foot with the other two, in the window they are stacked beside her feet. |
+| *talk* | The talk button: the microphone, opened by one tap and ended by the next. Her voice is not touched by it. On a page it lies along the foot with the others, in the window they are stacked beside her feet. |
 | *voice* | The button beside it: her voice on or off. The press is the gesture a browser wants before any sound at all; after that it stays on until you turn it off, or until the page is reloaded. |
 | `c` | Allow this page's camera, so zrb can ask for a photo by name (`/photo phone-back`, `zrb-avatar frame`). The hint then reads how many cameras it found: the press is a grant, not a stream. It is also the camera button, on the page and in the window, and a second press there takes the names back. |
+| *screen* | The screen's own light, the fourth button: `screen dims` leaves the phone to dim as it always did, `stays lit` holds the Screen Wake Lock until you press it again, and the choice is kept for the next visit. It is the one reason you own rather than the page — her microphone, her voice and a model on its way are the others — and it holds only while the page is in front, because the browser drops the lock when the page hides. It cannot wake a screen that is already dark. |
 | *type* | A page's box along its bottom edge: a line typed there is a message to zrb, sent with Enter, and it arrives as a turn. It is a textarea, so a long thought wraps; Shift+Enter is a newline. It is how a phone talks to her with no terminal in reach. |
 | ← → | Orbit around her. |
 | ↑ ↓ | Orbit over her head or under her feet, all the way round. |
@@ -556,9 +557,13 @@ one to install from the menu in 108.
 **While the screen would sleep.** The screen is held on while she is in use — while her microphone is
 open or opening, and while she is speaking — with the Screen Wake Lock, so a phone that dims
 mid-answer does not take her voice with it (Go, 2026-11-29). It is not held for the page as a whole:
-a lit screen nobody is looking at is a phone found flat at noon. The lock is taken again when the page
-comes back to the foreground, because the browser drops it on the way out, and it only prevents sleep —
-it cannot wake a screen that is already dark. A browser that refuses it is a page that still works.
+a lit screen nobody is looking at is a phone found flat at noon. There is a fourth reason, and it is
+yours: the `stays lit` button holds the lock for as long as it is on, off until someone asks for it and
+kept in the page's own storage so the next visit starts where the last one ended. A reason is counted
+rather than switched, so a download ending or a turn finishing never takes back a screen you asked for.
+The lock is taken again when the page comes back to the foreground, because the browser drops it on the
+way out, and it only prevents sleep — it cannot wake a screen that is already dark. A browser that
+refuses it is a page that still works.
 
 `ZRB_AVATAR_HOST` set to anything that is not loopback is refused at start without a token, and with
 one shorter than sixteen characters. There is deliberately no flag that overrides that, for the
@@ -629,9 +634,9 @@ at `src/zrb/llm/contracts/util/face_server.py:57`, and three places act on it:
 
 ### What the page can do, and how it knows
 
-The page's three buttons are only worth pressing while zrb is on the other end of them, so it is told.
-`{"type": "voice", "remote": bool, "listening": bool}` reaches every open page whenever either half
-changes, and a page that connects later is told the same thing.
+The page's buttons that reach zrb are only worth pressing while zrb is on the other end of them, so it
+is told. `{"type": "voice", "remote": bool, "listening": bool}` reaches every open page whenever either
+half changes, and a page that connects later is told the same thing.
 
 | half | who knows it | when it changes |
 | --- | --- | --- |
@@ -640,7 +645,8 @@ changes, and a page that connects later is told the same thing.
 
 The talk button offers a press only while `listening`, and the speaker and camera buttons only while
 `remote` — a camera zrb cannot ask for is a grant with nothing behind it, since `/frame` goes to the
-server its voice names. A disabled button keeps its place in the row and says why in its own label
+server its voice names. The screen's switch asks zrb for nothing, so it is never disabled. A disabled
+button keeps its place in the row and says why in its own label
 ("zrb can't hear you", "zrb isn't listening") rather than disappearing. Two consequences worth
 knowing: the page cannot start zrb listening by itself — that is `/handsfree` in the chat, or zrb's own
 push-to-talk — and a reader that has just gone is noticed at the next silence frame, so `listening`
