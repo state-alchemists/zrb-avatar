@@ -363,10 +363,23 @@ const controlsRow = document.getElementById('controls'); // that row, placed bes
 // answer it first saw. The name is part of the same event because `LLM_ASSISTANT_NAME` is under
 // `/set` as well.
 let reach = { remote: false, listening: false, name: '' };
+// Her voice is remembered, in both directions, because a page that reloads starts silent: a browser
+// will not start a sound without a press, and this page reloads itself whenever the server it talks to
+// comes back (see `connect`). Without this, every restart of the face server costs a hand the press,
+// and the row then says "voice off" about a switch nobody turned off. A browser that will not hold the
+// choice is a browser whose page still works: the switch then holds for this visit and is forgotten,
+// which is the same answer a browser that refuses its own storage gives here.
+const VOICE_KEY = 'zrb-avatar.voice';
+function rememberedVoice() {
+  try { return localStorage.getItem(VOICE_KEY) === '1'; } catch { return false; }
+}
+function rememberVoice(on) {
+  try { localStorage.setItem(VOICE_KEY, on ? '1' : '0'); } catch {}
+}
 // What this page's own audio last said (see `onState`), read by `paintButtons`, which is the one place
 // the buttons are painted: a refusal, zrb's reach and a camera's grant all change that row, and each
 // of them must not undo what another said.
-let ownAudio = { mic: false, starting: false, ears: false, error: '' };
+let ownAudio = { mic: false, starting: false, ears: false, blocked: false, error: '' };
 const audio = createAudio({
   // Said on the status line, where a model that will not load says its piece: a microphone the
   // browser refused has to look like a refusal, not like a switch that does nothing.
@@ -404,10 +417,17 @@ function paintButtons() {
       : reach.remote ? `${who} isn't listening` : `${who} can't hear you`;
   }
   if (voiceButton) {
+    // A voice the browser is holding back is not a voice that is on: the switch is set and the graph
+    // exists, but nothing will be heard until a press, and a button reading "voice on" over a silent
+    // speaker is the same lie the icon would tell. It says what the press would do instead, which is
+    // what a voice remembered across a reload sees on a browser with no press to spare.
+    const sounding = !!ownAudio.ears && !ownAudio.blocked;
     voiceButton.disabled = !reach.remote; // a mute that only quietens a page zrb does not speak through
-    voiceButton.classList.toggle('on', !!ownAudio.ears);
-    voiceIcon.textContent = ownAudio.ears ? '🔊' : '🔇'; // the icon says it before the word does
-    voiceLabel.textContent = voiceError ? 'refused' : ownAudio.ears ? 'voice on' : 'voice off';
+    voiceButton.classList.toggle('on', sounding);
+    voiceIcon.textContent = sounding ? '🔊' : '🔇'; // the icon says it before the word does
+    voiceLabel.textContent = voiceError ? 'refused'
+      : ownAudio.blocked ? 'tap for voice'
+      : sounding ? 'voice on' : 'voice off';
   }
   if (lensButton) {
     // A camera zrb cannot ask this page for is a grant with nothing behind it: `/frame` goes to the
@@ -430,6 +450,17 @@ function paintButtons() {
 // reach it yet, rather than offering a press that would go nowhere.
 paintButtons();
 
+// The camera's switch, remembered in the one direction that needs it. A camera the browser still grants
+// is read again on every load -- `publish` asks for the list and gets labels only where a grant already
+// stands, which is why a granted camera comes back by itself -- but a hand that took the switch back
+// must not be handed one again, or the reload would make a refusal look like a grant.
+const CAMERA_KEY = 'zrb-avatar.camera';
+function cameraWasReleased() {
+  try { return localStorage.getItem(CAMERA_KEY) === '0'; } catch { return false; }
+}
+function rememberCamera(on) {
+  try { localStorage.setItem(CAMERA_KEY, on ? '1' : '0'); } catch {}
+}
 // The camera in this page, which is the phone's: zrb asks for one photo at a time (see camera.js).
 // The names are published on the way up, without asking anything, so a page allowed a camera in an
 // earlier visit is a camera zrb can name again after a reload.
@@ -450,7 +481,14 @@ const pageCamera = createCamera({
     }
   },
 });
-pageCamera.publish();
+// Published on the way up unless a hand took the switch back in an earlier visit: the names are read
+// again on every load, which is what brings a granted camera back without a press, and an off has to be
+// remembered or that same load would hand back a camera somebody put down.
+if (cameraWasReleased()) {
+  if (lensLabel) lensLabel.textContent = 'camera off';
+} else {
+  pageCamera.publish();
+}
 window.pageCamera = pageCamera;
 
 // The text box: a phone's keyboard is the only one in the room, so a message typed here has to reach
@@ -584,8 +622,12 @@ addEventListener('keydown', e => { her.framing.onKey(e); her.view.notice(); });
 // it is a page holding this device's audio session to play silence into.
 addEventListener('keydown', e => {
   if (e.key !== 'm' || e.repeat) return;
-  if (audio.listening || audio.hearing) return audio.stop(); // off always works, even once zrb is gone
+  if (audio.listening || audio.hearing) {
+    rememberVoice(false); // this is her voice's switch as well, so it is written down as the button's is
+    return audio.stop(); // off always works, even once zrb is gone
+  }
   if (!reach.remote || !reach.listening) return; // nothing on the other end of either stream
+  rememberVoice(true);
   audio.startEars();
   audio.startMic();
 });
@@ -623,21 +665,39 @@ desktop.watch(document.querySelectorAll('#controls button, #keys textarea'));
 addEventListener('keydown', e => {
   if (e.key !== 'c' || e.repeat) return;
   if (!reach.remote) return; // a camera zrb cannot ask this page for: the same rule as the button
+  rememberCamera(true); // the switch, written down: the next load offers what this one was given
   pageCamera.ask();
 });
 // And the same press without a keyboard, on the row the window keeps in sight: a window has no key to
 // press, and a camera nobody can allow is a camera zrb never gets to ask for. A second press takes the
 // names back, so this page stops being a camera zrb can ask for -- the key above only ever asks.
 if (lensButton) {
-  lensButton.addEventListener('click', () =>
-    (pageCamera.names.length ? pageCamera.release() : pageCamera.ask()));
+  lensButton.addEventListener('click', () => {
+    if (!pageCamera.names.length) {
+      rememberCamera(true);
+      return pageCamera.ask();
+    }
+    rememberCamera(false);
+    return pageCamera.release();
+  });
 }
 // Her voice has a button of its own, beside the microphone's rather than inside it: the press is the
 // gesture a browser wants before any sound at all, and from then on her voice stays on until it is
 // turned off. It does not follow the microphone, so "listening, and she is silent" is a state you can
 // see and choose — a mute the next press quietly undid would be no mute.
 if (voiceButton) {
-  voiceButton.addEventListener('click', () => (audio.hearing ? audio.stopEars() : audio.startEars()));
+  voiceButton.addEventListener('click', () => {
+    // The one press that is not a toggle: a graph the browser is holding is waiting for exactly this,
+    // and asking again inside the gesture builds the graph a press's own way, which is the arrangement
+    // measured to work where a bare `resume()` was not (see `wake`). The switch stays on throughout.
+    if (audio.hearing && audio.blocked) {
+      rememberVoice(true);
+      audio.stopEars();
+      return audio.startEars();
+    }
+    rememberVoice(!audio.hearing);
+    return audio.hearing ? audio.stopEars() : audio.startEars();
+  });
 }
 // And the screen's own light, the fourth reason and the only one a hand can take back: it joins the
 // same Set as the three the page decides, so a download ending or a turn finishing cannot switch it
@@ -954,6 +1014,12 @@ function onEvent({ data }) {
     if (!reach.remote && audio.hearing) audio.stopEars();
     if (!reach.listening && audio.listening) audio.stopMic();
     if (!reach.remote && pageCamera.names.length) pageCamera.release();
+    // And the half of remembering that matters: a voice this page was left with comes back as soon as
+    // zrb says it speaks through here, which is the first moment a speaker would have anything to play.
+    // It is asked for after the stops above, so the page that just heard its zrb arrive is never the
+    // page that switches her off. Where the browser will not run the graph unasked, the row says "tap
+    // for voice" instead of claiming a silence is a choice (`blocked`).
+    if (reach.remote && rememberedVoice() && !audio.hearing) audio.startEars();
     paintButtons();
   } else if (msg.type === 'emotion' && msg.source !== 'user' && autonomy.emotion) {
     // Hers only: she answers the user's tone in her reply, which carries its own emotion.
