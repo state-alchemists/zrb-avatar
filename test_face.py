@@ -1919,6 +1919,43 @@ assert "holdAwake('voice', state === 'speaking')" in page, (
 assert "if (keepsAwake) return;" in page, (
     "asking for the lock twice adds a second listener instead of a second lock"
 )
+# And a fourth reason, which is the hand's rather than the page's: a reader who wants her lit while
+# nothing is being said says so on the row, and the page remembers it. It joins the same Set as the three
+# above, so a download ending or a turn finishing cannot take back a screen someone asked for — and it is
+# off until it is asked for, because a screen held on for the whole page is the phone found flat at noon
+# that Go called on 2026-11-29.
+assert '<button type="button" id="lit" aria-label=' in page_html and 'id="lit-label"' in page_html, (
+    "the row has no switch for the screen's own light, or one a screen reader cannot name"
+)
+assert '<span id="lit-label">screen dims</span>' in page_html, (
+    "the screen's switch does not start where the page already is, which is letting the screen dim"
+)
+assert "litLabel.textContent = wantsLit ? 'stays lit' : 'screen dims';" in page, (
+    "the screen's switch has no word for the state it is in, so it reads the same either way"
+)
+assert "litIcon.textContent = wantsLit ? '💡' : '🌙';" in page, (
+    "the screen's switch wears one icon in both states, so the row does not say which one it is in"
+)
+assert "litButton.setAttribute('aria-label', wantsLit ? 'stays lit' : 'screen dims');" in page, (
+    "the name a screen reader says is fixed, so the switch reads the same on and off to a reader"
+    " who cannot see the icon or the word"
+)
+assert "wantsLit = !wantsLit;" in page and "holdAwake('lit', wantsLit);" in page, (
+    "the screen's switch is not counted as a reason, so another reason's release takes back a screen"
+    " someone asked for"
+)
+assert "localStorage.getItem(LIT_KEY)" in page and "localStorage.setItem(LIT_KEY, on ? '1' : '0');" in page, (
+    "the screen's switch forgets itself between visits, so it is pressed again on every reload"
+)
+assert "let wantsLit = rememberedLit();" in page, (
+    "the page never reads the remembered choice, so the switch is off on every visit"
+)
+assert "holdAwake('lit', wantsLit);" in page[:page.index("function fetchBytes(")], (
+    "a remembered switch is applied only after the model has loaded, so a load that fails never lights it"
+)
+assert "try { return localStorage.getItem(LIT_KEY) === '1'; } catch { return false; }" in page, (
+    "a browser that refuses its storage makes the page that keeps this choice not load at all"
+)
 
 # The camera is a switch too: a grant that can only be given is a page zrb keeps asking for photos
 # after the hand that allowed it has changed its mind. Go pressed the camera button and found no way
@@ -2056,7 +2093,7 @@ assert "} finally {" in camera and "stream?.getTracks().forEach(track => track.s
     "a grant that arrives after the press was taken back leaves its camera open"
 )
 # And each button carries an icon beside its word, so the row is read before it is read.
-assert page_html.count('class="icon"') == 3 and "#controls .icon" in page_html, (
+assert page_html.count('class="icon"') == 4 and "#controls .icon" in page_html, (
     "the window's buttons are words only, in a row nobody can aim at without reading"
 )
 # The app passes every click through to whatever is behind the window, so a control in its corner needs
