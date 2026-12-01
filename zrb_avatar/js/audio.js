@@ -179,11 +179,16 @@ async function contextAt(rate) {
   return context;
 }
 
-// `onState({mic, ears, error})` on every change of either switch and on every refusal, so a page can
-// show what happened without asking; it may be left out. Callers hold what they return: startMic and
-// stopMic, startEars and stopEars, or both at once with stop().
+// `onState({mic, starting, ears, blocked, error})` on every change of either switch and on every refusal,
+// so a page can show what happened without asking; it may be left out. Callers hold what they return:
+// startMic and stopMic, startEars and stopEars, or both at once with stop().
 export function createAudio({ onState } = {}) {
   let listening = false, hearing = false, error = '';
+  // The speaker's graph exists and the switch is on, but the browser has not let it run: a context made
+  // outside a press answers `resume()` and stays suspended, silently, until a real gesture. The page has
+  // to be able to say which of those two it is holding -- a voice remembered across a reload lands here
+  // on a browser with no press to spare -- so the state is watched rather than assumed.
+  let blocked = false;
   // Where the microphone's blocks go and what ends them, set with the request and cleared with it,
   // so a block can never be captured into a request that has stopped.
   let postPcm = null, endPost = null, postFinal = null;
@@ -203,7 +208,7 @@ export function createAudio({ onState } = {}) {
   // a press with nothing to show for that wait reads as a button that did not take the press. It is
   // the same reason a release before the wait ends cancels it (see the talk button): the press is the
   // whole of the microphone's life here, so it has to look alive from the first moment of it.
-  const changed = () => onState?.({ mic: listening, starting: micStarting, ears: hearing, error });
+  const changed = () => onState?.({ mic: listening, starting: micStarting, ears: hearing, blocked, error });
   // Said out loud rather than swallowed: a microphone the browser refused has to look like a
   // refusal, not like a switch that does nothing. Only when it is something new, since a reader
   // retrying once a second would otherwise say it once a second.
@@ -378,12 +383,27 @@ export function createAudio({ onState } = {}) {
   // A context the browser will not run is not a page that is listening, so it goes off and says so.
   function contextNow() {
     const context = new AudioContext();
-    context.resume().catch(e => {
-      if (earsContext !== context) return; // stopped, or replaced: not this graph's business
-      stopEars();
-      failed(`speaker: ${e.message || 'did not start'}`);
-    });
+    context.onstatechange = () => noteBlocked(context);
+    context.resume()
+      .then(() => noteBlocked(context))
+      .catch(e => {
+        if (earsContext !== context) return; // stopped, or replaced: not this graph's business
+        stopEars();
+        failed(`speaker: ${e.message || 'did not start'}`);
+      });
     return context;
+  }
+
+  // Whether the browser is holding this graph rather than running it. Read after `resume()` and on every
+  // state change, because that is when the answer moves: a graph made inside a press runs from its first
+  // tick, one made outside a press answers the promise and stays suspended, and the press that frees it
+  // is the same page's next gesture.
+  function noteBlocked(context) {
+    if (earsContext !== context) return; // stopped, or replaced: not this graph's business
+    const now = context.state !== 'running';
+    if (now === blocked) return;
+    blocked = now;
+    changed();
   }
 
   // The speaker's node, made on that graph once the first sentence has said what rate it was made
@@ -503,6 +523,7 @@ export function createAudio({ onState } = {}) {
     earsNode?.disconnect();
     earsContext?.close().catch(() => {}); // an idle graph still holds this device's audio session
     earsNode = earsContext = null;
+    blocked = false; // nothing is left to be held: there is no graph
     changed();
   }
 
@@ -572,6 +593,7 @@ export function createAudio({ onState } = {}) {
   return {
     get listening() { return listening; }, // the microphone is being sent, not merely open
     get hearing() { return hearing; }, // the out stream is being asked for and played
+    get blocked() { return blocked; }, // the switch is on and the browser is holding the sound back
     get error() { return error; }, // the last refusal, in words, until the next attempt clears it
     startMic,
     stopMic,

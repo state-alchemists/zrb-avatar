@@ -46,6 +46,14 @@ const anchorY = (y, height, area) => Math.round(Math.max(area.y,
 // ignores it, so there the page would never hear the cursor come back: the window takes clicks.
 const PASS_THROUGH = process.platform === 'win32' || process.platform === 'darwin';
 
+// Her voice is a sound, and a browser will not start one without a press. This window is the hand's own,
+// and the page has remembered whether that hand left her voice on: without this, every reload would
+// spend the permission again and the row would come back silent. What it does not lift is the
+// microphone's own press -- the page still asks for that behind one -- and the rule belongs to this
+// window rather than to the server, so the same page opened in a browser is still held to it, and says
+// so on the row instead of claiming a silence was chosen.
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
 app.whenReady().then(() => {
   const { width, height } = screen.getPrimaryDisplay().workAreaSize;
   const win = new BrowserWindow({

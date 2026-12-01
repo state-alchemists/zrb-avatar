@@ -2006,8 +2006,45 @@ assert "try { return localStorage.getItem(LIT_KEY) === '1'; } catch { return fal
 # The camera is a switch too: a grant that can only be given is a page zrb keeps asking for photos
 # after the hand that allowed it has changed its mind. Go pressed the camera button and found no way
 # back on 2026-11-28.
-assert "pageCamera.names.length ? pageCamera.release() : pageCamera.ask()" in page, (
+assert "if (!pageCamera.names.length) {" in page and "return pageCamera.release();" in page, (
     "the camera button asks and never takes the names back"
+)
+# And a reload is not a hand. A page that comes back after the server restarts must come back with the
+# switches it was left in, or every restart costs a press and the row says "off" about a choice nobody
+# took back. Go asked for that on 2026-12-01, watching the window come back silent with `voice off` on
+# it. The voice is asked for again the moment zrb says it speaks through this page, which is the first
+# moment a speaker would have anything to play; a browser that will not run the graph unasked says so
+# on the row instead of claiming the silence was chosen.
+assert "if (reach.remote && rememberedVoice() && !audio.hearing) audio.startEars();" in page, (
+    "a remembered voice is never asked for, so a page that reloads comes back silent"
+)
+assert "rememberVoice(!audio.hearing);" in page, (
+    "the voice button does not write its switch down, so the next load starts silent whatever a hand chose"
+)
+assert "localStorage.getItem(VOICE_KEY) === '1'" in page and (
+    "localStorage.setItem(VOICE_KEY, on ? '1' : '0');" in page
+), "the voice switch forgets itself between loads, which is the press this remembering exists to save"
+# A camera the browser still grants is read again by `publish` on every load -- only the release has to
+# be remembered, or the same load hands back a camera a hand put down.
+assert "if (cameraWasReleased()) {" in page and "  pageCamera.publish();" in page, (
+    "the camera is published whatever the last hand said, so an off comes back on with the reload"
+)
+assert "localStorage.getItem(CAMERA_KEY) === '0'" in page and (
+    "localStorage.setItem(CAMERA_KEY, on ? '1' : '0');" in page
+), "the camera switch forgets a release between loads, so a camera put down is offered again"
+# The browser's own rule is that a sound may not start without a press, and the app's window is the
+# hand's: it lifts that rule for sound alone. Where it cannot be lifted -- the same page in a browser --
+# a graph the browser is holding reads "tap for voice", never "voice on" over a silent speaker.
+shell = (server.HERE.parent / "app" / "main.js").read_text(encoding="utf-8")
+assert "app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');" in shell, (
+    "the window keeps the browser's press rule for sound, so a remembered voice comes back silent"
+)
+assert ": ownAudio.blocked ? 'tap for voice'" in page, (
+    "a voice the browser is holding is painted as one that is on, over a speaker that is not"
+)
+audio_js = (server.HERE / "js" / "audio.js").read_text(encoding="utf-8")
+assert "let blocked = false;" in audio_js and "function noteBlocked(context) {" in audio_js, (
+    "the audio module has no word for a graph the browser is holding, so the row cannot say it"
 )
 # Whether a press would be heard is not something a page can guess, so zrb says it: its voice reaches
 # the page as an event (`voice`), whose `listening` is the server's own knowledge of a reader on the
@@ -2049,7 +2086,7 @@ assert "if (!reach.remote && pageCamera.names.length) pageCamera.release();" in 
 # The `m` key opens the microphone and the speaker as one gesture, so it follows the same rule the
 # buttons do -- while still working as an off, which must not need zrb's permission (the review of
 # #35, 2026-11-28).
-assert "if (audio.listening || audio.hearing) return audio.stop();" in page, (
+assert "if (e.key !== 'm' || e.repeat) return;" in page and "return audio.stop();" in page, (
     "the m key cannot close what it opened once zrb has gone"
 )
 assert "if (!reach.remote || !reach.listening) return;" in page, (
