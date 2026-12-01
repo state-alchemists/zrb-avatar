@@ -882,6 +882,93 @@ function coverWith(pool) {
   if (clip) her.motion.act(clip, true); else her.motion.release();
 }
 
+// The question zrb is waiting on, and the answer it takes. The page is the second place a question can
+// be answered, and the only one with a hand on it -- a phone in the room has no terminal in reach. One
+// button per option, built from the event; a press posts the label back with the question's own id and
+// takes the panel down first, so a second press cannot answer twice. A replayed `choice` is the same
+// message: a page that reloads while zrb waits paints the panel again rather than coming back empty.
+const choicePanel = document.getElementById('choice');
+const choiceHeader = document.getElementById('choice-header');
+const choiceQuestion = document.getElementById('choice-question');
+const choiceOptions = document.getElementById('choice-options');
+const choiceCount = document.getElementById('choice-count');
+let shownChoice = null; // the question on screen, while one is: it is what goes back up if a press fails
+// How many question events this page has taken. A press that fails puts its panel back only if nothing
+// has arrived since it left: a newer question, or the news that this one is over, must not be painted
+// over by the panel it replaced -- that would offer an answer nothing is waiting for.
+let choiceRun = 0;
+
+function hideChoice() {
+  shownChoice = null;
+  if (choicePanel) choicePanel.hidden = true;
+}
+
+// One option, as a button: its label, and the sentence under it when zrb gave one. The label is what
+// the answer is, so it is the label that is posted -- the description is the page's to show, not zrb's
+// to receive.
+function choiceButton(question, option) {
+  const label = typeof option?.label === 'string' ? option.label : String(option ?? '');
+  const description = typeof option?.description === 'string' ? option.description.trim() : '';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.append(label);
+  if (description) {
+    const note = document.createElement('span');
+    note.className = 'description';
+    note.textContent = description;
+    button.append(note);
+  }
+  button.addEventListener('click', () => answerChoice(question.id, label));
+  return button;
+}
+
+function showChoice(msg) {
+  if (!choicePanel) return;
+  choiceRun += 1; // counted before anything else: this page has heard from the question side again
+  // The question is over: it was answered on another screen, or zrb withdrew it. A panel still up here
+  // comes down rather than offering a press that would answer nothing -- and only if it is this
+  // question's, since a newer question may already have replaced the one being closed.
+  if (msg.closed) {
+    if (shownChoice?.id === msg.id) hideChoice();
+    return;
+  }
+  const options = Array.isArray(msg.options) ? msg.options : [];
+  shownChoice = { ...msg, options };
+  // Shown before it is filled, so the question lands in a live region that is already on the page; the
+  // whole panel is written in one task, so no empty box is ever painted.
+  choicePanel.hidden = false;
+  choiceHeader.textContent = typeof msg.header === 'string' ? msg.header : '';
+  choiceQuestion.textContent = typeof msg.question === 'string' ? msg.question : '';
+  choiceOptions.textContent = ''; // painted again from scratch: a question that replaced another
+  options.forEach(option => choiceOptions.append(choiceButton(shownChoice, option)));
+  // "2 of 3" while there is more than one: zrb asks a run of them, and a question with no count of its
+  // own reads as the only one there is.
+  const total = Number(msg.total);
+  choiceCount.textContent = total > 1 ? `${Number(msg.index) || 1} of ${total}` : '';
+}
+
+function answerChoice(id, choice) {
+  if (!shownChoice || shownChoice.id !== id) return; // a panel a newer question has replaced
+  const question = shownChoice;
+  const run = choiceRun; // what the panel looked like when this press left
+  hideChoice(); // before the post, so a second press on a panel that is going answers nothing twice
+  fetch('event', { method: 'POST', body: JSON.stringify({ type: 'answer', id, choice }) })
+    .then(response => {
+      // 204 whatever the server made of it: an answer to a question that is no longer the pending one is
+      // ignored there rather than refused, and a page a moment behind is not a fault to report.
+      if (!response.ok) throw new Error(`the server said ${response.status}`);
+    })
+    .catch(error => {
+      // Said on the line rather than latched, because this is a press to repeat, not a page that has
+      // stopped working. The question goes back up -- a panel that closed on a press that never arrived
+      // leaves zrb waiting for an answer nobody can give any more -- but only if this page has heard
+      // nothing since: a newer question, or this one answered or withdrawn elsewhere, is what the screen
+      // should be showing, and repainting the old panel over it offers an answer nothing is waiting for.
+      setStatusLine(`can't answer: ${reasonOf(error)}`);
+      if (choiceRun === run) showChoice(question);
+    });
+}
+
 function onEvent({ data }) {
   const msg = JSON.parse(data);
   if (msg.type === 'state') {
@@ -903,6 +990,11 @@ function onEvent({ data }) {
     showHistory(Array.isArray(msg.messages) ? msg.messages : []);
   } else if (msg.type === 'message') {
     addTurn(msg);  // one turn, as it happens
+  } else if (msg.type === 'choice') {
+    // A question zrb is waiting on -- or the same one again, for a page that reloaded while it waits
+    // (the server replays it beside the conversation). The page shows it and answers it; nothing here
+    // knows what the question is about.
+    showChoice(msg);
   } else if (msg.type === 'action') {
     // Resolved once: a name that is a pool picks one of its clips at random, and asking twice
     // could play a different clip than the one the check approved.

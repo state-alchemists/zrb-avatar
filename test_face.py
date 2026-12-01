@@ -3574,4 +3574,182 @@ assert "early-proof" in server._page_ids.values(), (
 )
 early.close()
 
+# A question on the page, and the answer it takes: zrb asks, a page presses, and the answer travels back
+# by the question's id. The transport is the whole of it -- nothing here knows what a question is about,
+# and no zrb turn is involved -- because the page is becoming a second place a question can be answered,
+# and zrb's side lands against these same names later.
+
+# The panel is markup before it is a message, and hidden: a question that has to be built by an event
+# would flash an empty box on every reload that replays one.
+assert 'id="choice"' in page_html and re.search(r"<section id=\"choice\"[^>]*\bhidden\b", page_html), (
+    "the page has no panel for a question, or one that is on screen before a question is"
+)
+assert all(f'id="{part}"' in page_html for part in ("choice-question", "choice-options", "choice-count")), (
+    "the panel has nowhere to put the question, its options, or where in the run this one is"
+)
+assert re.search(r"#choice\[hidden\]\s*\{\s*display:\s*none", page_html), (
+    "the panel's own `display` takes the `hidden` attribute away, so it is never taken down"
+)
+# One button per option, built from the event rather than written into the page: the options are zrb's,
+# and how many there are is not known here.
+assert "options.forEach(option => choiceOptions.append(choiceButton(shownChoice, option)));" in page, (
+    "the options are not turned into one button each"
+)
+assert "msg.type === 'choice'" in page and "document.createElement('button')" in page, (
+    "the page never hears the question, or builds no button for an option of it"
+)
+# The press posts the label with the question's id, and takes the panel down first: an answer sent twice
+# is a question answered by whoever pressed second.
+assert "body: JSON.stringify({ type: 'answer', id, choice })" in page, (
+    "a press on an option posts something other than the label and the question's id"
+)
+assert page.index("hideChoice(); // before the post") < page.index(
+    "body: JSON.stringify({ type: 'answer', id, choice })"
+), "the panel is taken down after the answer is sent, so a second press answers again"
+# "2 of 3", while there is more than one question in the run.
+assert "choiceCount.textContent = total > 1 ? `${Number(msg.index) || 1} of ${total}` : '';" in page, (
+    "the panel does not say where in the run of questions this one is"
+)
+# And a question that ends comes down on every page, not only the one that was pressed: two pages are
+# normal here -- a laptop and a phone -- and a panel left up on the other one offers a press that would
+# answer nothing. Keyed by id, so a page showing a newer question keeps it.
+assert "if (msg.closed)" in page and "if (shownChoice?.id === msg.id) hideChoice();" in page, (
+    "a panel left up on a second page stays up after the question is answered or withdrawn"
+)
+# And a press that fails puts its panel back only if nothing has arrived since: a newer question, or the
+# news that this one is over, is what the screen should show, and repainting the old panel over it offers
+# an answer nothing is waiting for.
+assert "const run = choiceRun;" in page and "if (choiceRun === run) showChoice(question);" in page, (
+    "a press that fails paints its own question back over one that arrived while it was in flight"
+)
+assert "choiceRun += 1" in page, "no question event is counted, so a failed press cannot tell what is newer"
+
+# The transport, on the server above: zrb posts the question, an open page is told it, and a page that
+# connects while it waits is handed it again -- zrb is holding a turn open for the answer, and a reload
+# that came back to no panel would leave that turn with nothing.
+watcher_ask = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+watcher_ask.request("GET", "/events")
+asked_page = watcher_ask.getresponse()
+
+
+def next_choice(events) -> dict:
+    """The next question a page is told, past whatever else it is replayed on connecting."""
+    while True:
+        event = next_event(events)
+        if event.get("type") == "choice":
+            return event
+
+
+QUESTION = {
+    "type": "choice",
+    "id": "ask-1",
+    "question": "Which branch should this go out on?",
+    "header": "merge",
+    "options": [
+        {"label": "main", "description": ""},
+        {"label": "release", "description": "the one the app runs"},
+    ],
+    "total": 2,
+    "index": 1,
+}
+assert guarded_post("/event", json.dumps(QUESTION)) == 204
+assert server.pending_choice() == QUESTION, (
+    "the question zrb posted is not the one the pages are showing"
+)
+assert next_choice(asked_page) == QUESTION, "an open page is not told the question zrb posted"
+late_ask = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+late_ask.request("GET", "/events")
+late_choice = late_ask.getresponse()
+assert next_choice(late_choice) == QUESTION, (
+    "a page that connects while a question waits is not handed it, so a reload loses the panel"
+)
+# The answer, by the id the question came with, is that question's answer: it stops being pending.
+assert guarded_post("/event", json.dumps({"type": "answer", "id": "ask-1", "choice": "release"})) == 204
+assert server.pending_choice() == {}, "an answered question is still the one the pages are showing"
+# And every page is told the question is over, by its id -- a panel left up on a screen nobody pressed
+# would offer a press that answers nothing. What was answered is not relayed: which option a hand chose
+# is between that page and zrb, and the other panel only needs to go. The state event is posted before
+# either is read, so the pair also says which came first: the closure rides the answer's own request.
+assert guarded_post("/event", '{"type":"state","value":"idle"}') == 204
+assert next_event(asked_page) == {"type": "choice", "id": "ask-1", "closed": True}, (
+    "an answered question is left up on every page but the one that was pressed"
+)
+assert next_event(asked_page) == {"type": "state", "value": "idle"}, (
+    "an answer posted by a page is relayed to the pages, which have nothing to do with it"
+)
+# A question with no id can never be answered by anything: refused here rather than painted on a page to
+# answer into nothing.
+assert guarded_post("/event", '{"type":"choice","question":"nobody asked this"}') == 400, (
+    "a question no answer could match is put on the page anyway"
+)
+assert server.pending_choice() == {}
+
+# The unit the route is built on, asked directly: one question at a time, and a waiter released rather
+# than left asleep when its question is replaced or withdrawn.
+first_ask = server.ask_choice({"type": "choice", "id": "ask-2", "question": "one", "options": []})
+assert server.pending_choice()["id"] == "ask-2"
+second_ask = server.ask_choice({"type": "choice", "id": "ask-3", "question": "two", "options": []})
+assert first_ask["done"].is_set(), "the question a new one replaced left its waiter asleep for ever"
+assert first_ask["answer"] is None, "a replaced question was answered by the question that replaced it"
+assert not second_ask["done"].is_set() and server.pending_choice()["id"] == "ask-3"
+# And the route is still usable after the replacement: the answer to the one now showing arrives.
+assert guarded_post("/event", '{"type":"answer","id":"ask-3","choice":"yes"}') == 204
+assert server.wait_for_answer(second_ask, 1) == "yes", (
+    "the answer to a question that replaced another never reaches the wait it belongs to"
+)
+# An answer whose id is not the pending one is ignored, and answered all the same -- the rule a stale
+# view follows (`_accepts_view`).
+waiting_ask = server.ask_choice({"type": "choice", "id": "ask-4", "question": "three", "options": []})
+assert guarded_post("/event", '{"type":"answer","id":"ask-3","choice":"yes"}') == 204
+assert not waiting_ask["done"].is_set(), "an answer to another question ended this one"
+assert server.pending_choice()["id"] == "ask-4", "a stale answer took the question down"
+# A waiting question can be withdrawn: the panel is over, the waiter is let go, and what a page presses
+# afterwards is an answer to nothing.
+assert server.close_choice(waiting_ask) and server.wait_for_answer(waiting_ask, 0) is None
+assert server.pending_choice() == {}
+assert guarded_post("/event", '{"type":"answer","id":"ask-4","choice":"yes"}') == 204
+assert server.pending_choice() == {}, "an answer with no pending question was taken as one"
+assert not server.close_choice(waiting_ask), "a question that was already over was withdrawn again"
+# And the pages hear the questions and their ends in the order they happened, one after another: the
+# record and the telling are one step under `_lock`, so two questions can no longer be recorded in one
+# order and delivered in the other, leaving a page showing the one nobody is waiting for.
+assert [next_event(asked_page) for _ in range(5)] == [
+    {"type": "choice", "id": "ask-2", "question": "one", "options": []},
+    {"type": "choice", "id": "ask-3", "question": "two", "options": []},
+    {"type": "choice", "id": "ask-3", "closed": True},
+    {"type": "choice", "id": "ask-4", "question": "three", "options": []},
+    {"type": "choice", "id": "ask-4", "closed": True},
+], "the pages are told the questions and their ends in an order other than the one they happened in"
+# The record and the telling are one step, inside one lock: two questions arriving together on their own
+# threads would otherwise be recorded in one order and delivered in the other, and a page would be left
+# showing the question nobody is waiting for any more. Read from the syntax tree rather than raced,
+# because the window is between two lines a test cannot open on purpose.
+def _under_lock(name: str) -> str:
+    """Everything *name* does while it holds `_lock`, read from the syntax tree.
+
+    Text would answer a weaker question: the two steps being in the right order is not the same as
+    their being in the same `with`, and the second is what makes the page's paint and the server's
+    record one thing.
+    """
+    for node in ast.walk(ast.parse(server_py)):
+        if isinstance(node, ast.FunctionDef) and node.name == name:
+            for inner in ast.walk(node):
+                if isinstance(inner, ast.With) and ast.unparse(inner.items[0].context_expr) == "_lock":
+                    return ast.unparse(inner)
+    return ""
+
+
+assert "_choice = asked" in _under_lock("ask_choice") and "_send_all(json.dumps(asked" in _under_lock(
+    "ask_choice"
+), "the question is recorded and told in two steps, so two of them can reach the pages out of order"
+for ended_by, told in (
+    ("answer_choice", "_tell_pages_choice_over(key)"),
+    ("close_choice", "_tell_pages_choice_over(ended"),
+):
+    assert "_choice = " in _under_lock(ended_by) and told in _under_lock(ended_by), (
+        f"{ended_by} ends a question outside the lock that writes it, so a newer question can cross the news"
+    )
+watcher_ask.close()
+late_ask.close()
+
 print("ok")

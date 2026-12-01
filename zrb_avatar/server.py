@@ -324,6 +324,15 @@ _transcript: list[dict] = []
 # Which page each event stream is, by the id that page gave at /events?page=<id>. Held with the pages
 # themselves, because it is discarded with them.
 _page_ids: dict[queue.Queue, str] = {}
+# The question a page is showing, and the answer it takes: one at a time, because zrb asks one at a
+# time and a second question replaces the first. Kept here rather than in the pages because it is one
+# question for the whole room -- a reload must come back to the panel that is up (`_replay`), and an
+# answer is only an answer when it is this question's id (`answer_choice`).
+_choice: dict | None = None  # {"id", "event", "answer", "done"}, while a question is pending
+# One question at a time, across the record, the pages being told, and the pages being told it is over.
+# Order: `_lock` then this one, because `_replay` reads the question with `_lock` held and every write
+# here is followed by something sent under `_lock` -- so nothing taken here may take `_lock` again.
+_choice_lock = threading.Lock()
 
 # Prints "Playing" or "Paused" whenever any media session (a browser, Spotify, ...) changes.
 _WINDOWS_MEDIA = r"""
@@ -1360,6 +1369,107 @@ def _answer_a_refused_look(shy: bool) -> None:
             _send_all(json.dumps({"type": "cover", "pool": None}))
 
 
+def pending_choice() -> dict:
+    """The question a page is showing, as the event it paints; {} when nothing is being asked.
+
+    `_replay` calls this while it holds `_lock`, so `_choice_lock` is the inner of the two, and
+    nothing taken here may take `_lock` again.
+    """
+    with _choice_lock:
+        return dict(_choice["event"]) if _choice else {}
+
+
+def _tell_pages_choice_over(key) -> None:
+    """Tell every page the question *key* is over, so a panel left up on another screen comes down.
+
+    Two pages are normal here -- a laptop and a phone -- and only one of them is pressed: without
+    this the other keeps offering a question that has already been answered or withdrawn, and a press
+    on it is an answer to nothing. Keyed by the question's id, so a page showing a newer question
+    ignores it. The caller holds `_lock`, which is how the end and the next question cannot cross.
+    """
+    _send_all(json.dumps({"type": "choice", "id": key, "closed": True}))
+
+
+def ask_choice(event: dict) -> dict:
+    """Show *event* on the open pages as the question they answer, and give back the wait for it.
+
+    What comes back is the record `wait_for_answer` and `close_choice` take -- `{"id", "event",
+    "answer", "done"}` -- so a caller holds the question it asked rather than looking one up by id.
+    `done` is set by the answer, by the next question replacing this one, and by `close_choice`: a
+    waiter is released rather than left asleep on a panel no page is showing, and a question that was
+    replaced is never answered by the one that replaced it.
+    """
+    global _choice
+    asked = {
+        "id": event.get("id"),
+        "event": dict(event),
+        "answer": None,
+        "done": threading.Event(),
+    }
+    # Written and told in one step, under `_lock`: two questions arriving together on their own threads
+    # would otherwise be recorded in one order and reach the pages in the other, and a page would be
+    # left showing the question nobody is waiting for any more.
+    with _lock:
+        with _choice_lock:
+            if _choice:
+                _choice["done"].set()  # the question this one replaces: over, with no answer
+            _choice = asked
+        _send_all(json.dumps(asked["event"]))
+    return asked
+
+
+def wait_for_answer(asked: dict, timeout: float | None = None) -> str | None:
+    """The label a page chose for *asked*, or None when the question ended without an answer.
+
+    A timeout is the caller stopping, not the question ending: `close_choice` is what withdraws one,
+    so a wait that is cancelled does not leave a panel up for a press that would go nowhere.
+    """
+    return asked["answer"] if asked["done"].wait(timeout) else None
+
+
+def answer_choice(key, chosen) -> bool:
+    """Take a page's answer when *key* is the question it is showing; False for any other.
+
+    A question is answered once, and only while it is the pending one: an answer to a replaced or
+    already-answered question is a page a moment behind, and must not decide what is being asked now
+    -- the same rule a stale view follows (`_accepts_view`). False is the whole answer either way: a
+    page is told its request was received, not what the server made of it.
+
+    The other pages are told the question is over, by its id, and not what was answered: which option
+    a hand chose is between that page and zrb, and the panel on the other screen only needs to go.
+    """
+    global _choice
+    if not isinstance(chosen, str) or not chosen.strip():
+        return False  # an answer is a label: a page that sends a blank or something else has not answered
+    with _lock:
+        with _choice_lock:
+            if not _choice or _choice["event"].get("id") != key:
+                return False
+            asked, _choice = _choice, None  # answered, so no longer pending: a second answer is stale
+        asked["answer"] = chosen
+        asked["done"].set()
+        _tell_pages_choice_over(key)
+    return True
+
+
+def close_choice(asked: dict | None = None) -> bool:
+    """Withdraw a question -- *asked*, or whichever one is pending -- and release its waiter.
+
+    A wait that is cancelled is a question nobody will read the answer to, and a panel left up for it
+    is a press that goes nowhere; False when it was already over, answered or replaced. The pages are
+    told the question is over, so a panel nobody is waiting on comes down as surely as an answered one.
+    """
+    global _choice
+    with _lock:
+        with _choice_lock:
+            if _choice is None or (asked is not None and _choice is not asked):
+                return False
+            ended, _choice = _choice, None
+        ended["done"].set()
+        _tell_pages_choice_over(ended["id"])
+    return True
+
+
 def _replay(client: queue.Queue, chosen: str | None) -> None:
     """What a page that just connected has missed: the music, the model, a pose she is holding.
 
@@ -1371,6 +1481,14 @@ def _replay(client: queue.Queue, chosen: str | None) -> None:
     # is doing now, so the sheet opens complete rather than filling in behind a state that has moved on.
     if _transcript:
         client.put(json.dumps({"type": "history", "messages": list(_transcript)}))
+    # And the question, while one is waiting for an answer: zrb is holding a turn open for that answer,
+    # and a page that reloads mid-question has to paint the panel again rather than come back to a
+    # question it never saw. Before the music and the model, because the question is what the page is
+    # for at that moment. `pending_choice` takes `_choice_lock` under this one, which is the order every
+    # writer keeps.
+    choice = pending_choice()
+    if choice:
+        client.put(json.dumps(choice))
     for message in (
         _music if _music["value"] else None,
         _model if chosen else None,
@@ -1822,6 +1940,26 @@ class Handler(BaseHTTPRequestHandler):
             name = event.get("name")
             _voice["name"] = name.strip() if isinstance(name, str) else ""
             _tell_pages_voice()
+            self.send_response(204)
+            self.end_headers()
+            return
+        if (
+            isinstance(event, dict) and event.get("type") == "choice"
+        ):  # zrb: the question to put on the pages, and the wait for its answer
+            if not isinstance(event.get("id"), str) or not event["id"]:
+                # An answer is matched by this id and nothing else, so a question without one could
+                # never be taken: refused here rather than left on a page to answer into nothing.
+                return self.send_error(400, "a question is answered by its id")
+            ask_choice(event)
+            self.send_response(204)
+            self.end_headers()
+            return
+        if (
+            isinstance(event, dict) and event.get("type") == "answer"
+        ):  # a page: the option it chose, for the question it is showing
+            answer_choice(event.get("id"), event.get("choice"))
+            # Answered whether it was taken or not, and never relayed: a page a moment behind is not a
+            # fault to report, and another page has nothing to do with an answer that was not its own.
             self.send_response(204)
             self.end_headers()
             return
