@@ -1011,6 +1011,11 @@ function onEvent({ data }) {
     // microphone zrb has moved away from would otherwise stay open until the page was reloaded, and
     // the row it left behind offers no way to close it. The camera goes the same way, because a grant
     // zrb can no longer ask for is a permission this page has no button to take back.
+    //
+    // The camera's switch is deliberately not written down here: this is zrb moving its voice, not a
+    // hand taking the camera back, and a departure that overwrote the hand's own choice would leave the
+    // next load offering nothing to somebody who never turned it off. What is remembered follows the
+    // hand -- the button and the key -- and nothing else.
     if (!reach.remote && audio.hearing) audio.stopEars();
     if (!reach.listening && audio.listening) audio.stopMic();
     if (!reach.remote && pageCamera.names.length) pageCamera.release();
