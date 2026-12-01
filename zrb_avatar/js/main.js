@@ -319,6 +319,13 @@ let viewSeq = 0;
 // server keeps each page's camera names by it, so a photo is asked of the page that has the camera
 // rather than of every page in the room.
 const pageId = viewRun;
+// What the window shows, for zrb (ZRB_AVATAR_TALK_FIRST=view) and for the server's memory of it.
+// Sent without awaiting the last one, so each carries its own number: the server drops one that
+// arrives after a newer. `extra` is what the event says besides the view — `{ replay: true }` for the
+// framing this visit came back to, which the server keeps without counting it (server.py).
+function reportView(seen, extra = {}) {
+  fetch('event', { method: 'POST', body: JSON.stringify({ type: 'view', ...seen, ...extra, run: viewRun, seq: ++viewSeq }) }).catch(() => {});
+}
 const followState = () => her?.motion.want(state === 'idle' && music && autonomy.dance ? 'dance' : state);
 function setState(value) {
   if (value === 'idle' && (state === 'thinking' || state === 'tool')) her?.expression.smileSoon(); // done: a smile
@@ -500,9 +507,7 @@ async function showModel(name, ticket) {
     if (seen.shy && !shy && autonomy.blush) her?.expression.show('surprised'); // at once; zrb's reply may follow
     shy = seen.shy;
     her?.blush.set(shy && autonomy.blush);
-    // For zrb (ZRB_AVATAR_TALK_FIRST=view): she may say something about it. Sent without awaiting the
-    // last one, so each carries its own number: the server drops one that arrives after a newer.
-    fetch('event', { method: 'POST', body: JSON.stringify({ type: 'view', ...seen, run: viewRun, seq: ++viewSeq }) }).catch(() => {});
+    reportView(seen); // for zrb: she may say something about the look
   }, covers);
   const mixer = new THREE.AnimationMixer(vrm.scene);
   setStatusLine('loading the animations…'); // a stall here is a different stall from the one above
@@ -528,6 +533,11 @@ async function showModel(name, ticket) {
   window.face = { vrm, scene, renderer, camera, mixer, clips, THREE }; // for inspecting from devtools
   frame = framing.frame;
   frame();
+  // The camera came back where this window left it (framing.js keeps the view), so the window is
+  // framed by no gesture at all: said once, as a replay. Without it a server restarted since holds
+  // nothing and a zrb started since has been told nothing, while she stands plainly framed.
+  const restored = view.restored();
+  if (restored) reportView(restored, { replay: true });
   params.set('model', name);
   history.replaceState(null, '', withParams());
   setState(state);
