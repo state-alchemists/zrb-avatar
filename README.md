@@ -454,6 +454,14 @@ The window is sized by the page it shows, which may be a server named on the com
 is clamped: the window never grows past the work area of the display it is on, never leaves that
 area, and a page from another origin cannot size it at all.
 
+A display can also go away under it. Unplug the monitor she was carried to, or shrink the display she
+is on, and the coordinates the window holds can name somewhere no screen holds — which used to take a
+relaunch to undo. She is now put back on the display nearest where she was, shrunk to fit it if need
+be, and only when her own middle is on no screen at all: a window pushed up until nothing but its
+caption row still shows counts as stranded, because the window being visible is not her being visible.
+Plugging a monitor in, or the dock coming and going, never moves a window that is already where you
+put it.
+
 ### Running by hand
 
 What `zrb-avatar` does, per platform:
