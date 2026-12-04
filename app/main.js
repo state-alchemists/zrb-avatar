@@ -42,6 +42,10 @@ const anchorX = (centre, width, area) => {
 const EDGE_HANG_BOTTOM = 0.2; // her feet can reach the bottom edge, the window hanging below it
 const anchorY = (y, height, area) => Math.round(Math.max(area.y,
   Math.min(area.y + area.height - height + Math.round(height * EDGE_HANG_BOTTOM), y)));
+// Whether a point is on a rectangle. What has to be on a screen is her middle, not the window's
+// rectangle, so this is what a stranded window is found by.
+const holds = (area, point) =>
+  point.x >= area.x && point.x < area.x + area.width && point.y >= area.y && point.y < area.y + area.height;
 // Clicks pass through the window except on her. Linux can't forward the mouse to a window that
 // ignores it, so there the page would never hear the cursor come back: the window takes clicks.
 const PASS_THROUGH = process.platform === 'win32' || process.platform === 'darwin';
@@ -124,6 +128,34 @@ app.whenReady().then(() => {
     }, 16) };
   });
   win.on('blur', stopDrag);
+  // The arrangement changes under a window that keeps the coordinates it was placed at: unplug the
+  // monitor she was carried to, or shrink the display she is on, and those coordinates can name
+  // somewhere no screen holds, which takes a relaunch to undo. What has to be on a screen is her
+  // own middle -- js/framing.js resizes the window around it and the caption row sits under her
+  // feet -- and the window's rectangle is not the same thing: a window pushed up until only its
+  // caption row still shows has all of her above the display, which is what "the buttons are there
+  // and she is gone" looked like. So nothing moves while her middle is on a screen, and a
+  // monitor plugged in, or the dock coming and going, never shifts a window already where it was
+  // put. A stranded window goes to the display nearest her middle -- getDisplayNearestPoint takes a
+  // point and promises the nearest, where getDisplayMatching is documented for a rect that still
+  // intersects something -- shrunk to fit that display first, as a drag does, placed by the same
+  // anchors. What counts as a screen is the display's bounds rather than its work area: a dock that
+  // showed over her is not the screen going away, and the work area decides only where she may go.
+  const replaceIfStranded = () => {
+    if (win.isDestroyed()) return;
+    const b = win.getBounds();
+    const middle = { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) };
+    if (screen.getAllDisplays().some(d => holds(d.bounds, middle))) return;
+    const area = screen.getDisplayNearestPoint(middle).workArea;
+    const width = Math.min(b.width, area.width), height = Math.min(b.height, area.height);
+    win.setBounds({
+      x: anchorX(middle.x, width, area),
+      y: anchorY(Math.round(b.y + (b.height - height) / 2), height, area),
+      width, height,
+    });
+  };
+  screen.on('display-removed', replaceIfStranded);
+  screen.on('display-metrics-changed', replaceIfStranded);
   // The window stays on the server we were pointed at: a page that navigates away (a link, a
   // redirect elsewhere) does not take the always-on-top window with it.
   win.webContents.on('will-navigate', (event, to) => { if (!ours(to)) event.preventDefault(); });
