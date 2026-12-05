@@ -3646,6 +3646,13 @@ assert json.loads(guarded(f"/posed?nonce=n{server.POSED_KEPT + 1}")[1]) == {
 # was sent with. Read from the text, because there is no browser here to ask.
 pose_js = (server.HERE / "js" / "pose.js").read_text()
 main_js = (server.HERE / "js" / "main.js").read_text()
+assert re.search(r"const tookFrom = clampedPose\(p\);", pose_js), (
+    "the report is built from the values as asked rather than as applied, so a joint the page held "
+    "at its limit is reported at the number it did not use"
+)
+assert re.search(r"function clampedPose\(p\) \{", pose_js) and "RANGE.spineBend" in pose_js, (
+    "clampedPose no longer reads the same ranges jointAngles clamps with"
+)
 assert re.search(r"get took\(\) \{ return took; \}", pose_js), (
     "the pose no longer says what it took, so a caller is back to its own receipt"
 )

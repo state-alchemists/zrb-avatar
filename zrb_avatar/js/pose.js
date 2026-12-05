@@ -272,6 +272,39 @@ function jointAngles(p, hasBone = () => true, v0 = 1) {
   return out;
 }
 
+// The pose as the page will actually apply it: every number held within its range, by the same
+// clamps `jointAngles` uses below, so what the report says and what moves her cannot disagree. A
+// report of the values that were asked for would be the one thing worth reporting least -- the
+// number the page quietly did not use.
+function clampedPose(p) {
+  const one = (value, range) => (value == null || value === '' ? value : clamp(value, range));
+  const list = (value, ranges) =>
+    Array.isArray(value) && value.every(Number.isFinite)
+      ? value.map((v, i) => (ranges[i] ? clamp(v, ranges[i]) : v))
+      : value;
+  const out = {};
+  for (const side of ['left', 'right']) {
+    out[`${side}Arm`] = list(p[`${side}Arm`], [RANGE.armRaise, RANGE.armForward]);
+    out[`${side}Wrist`] = list(p[`${side}Wrist`], [RANGE.wristBend, RANGE.wristTwist]);
+    out[`${side}Leg`] = list(p[`${side}Leg`], [RANGE.legForward, RANGE.legOut]);
+    out[`${side}Elbow`] = one(p[`${side}Elbow`], RANGE.elbow);
+    out[`${side}Shoulder`] = one(p[`${side}Shoulder`], RANGE.shrug);
+    out[`${side}Knee`] = one(p[`${side}Knee`], RANGE.knee);
+    out[`${side}Ankle`] = one(p[`${side}Ankle`], RANGE.ankle);
+    out[`${side}Toe`] = one(p[`${side}Toe`], RANGE.toe);
+    const fingers = p[`${side}Fingers`];
+    out[`${side}Fingers`] = Array.isArray(fingers) && fingers.length === 5 && fingers.every(Number.isFinite)
+      ? fingers.map(c => clamp(c, [0, 1])) // a curl, 0 open to 1 closed
+      : fingers;
+  }
+  out.spine = list(p.spine, [RANGE.spineBend, RANGE.spineTurn, RANGE.spineSide]);
+  out.chest = list(p.chest, [RANGE.spineBend, RANGE.spineTurn, RANGE.spineSide]);
+  out.neck = list(p.neck, [RANGE.nod, RANGE.turn, RANGE.tilt]);
+  out.head = Array.isArray(p.head) ? list(p.head, [RANGE.nod, RANGE.turn, RANGE.tilt]) : p.head;
+  for (const key of ['leftHand', 'rightHand', 'leftPalm', 'rightPalm', 'body']) out[key] = p[key];
+  return out;
+}
+
 // How strongly a pose turns her away from the camera, so expression.js can relax eye contact
 // instead of making her eyes strain sideways while bowing or looking away.
 function lookFactorOf(p, wanted) {
@@ -721,12 +754,15 @@ export function createPose(vrm) {
       }];
       // What this pose took, in the caller's own vocabulary -- and a gesture's expansion with it,
       // which is the part a caller cannot otherwise see. Only the fields it named: an empty string
-      // means "the clip keeps that", and saying so would read as an instruction to move it.
+      // means "the clip keeps that", and saying so would read as an instruction to move it. The
+      // numbers are the page's, not the caller's: held within their ranges here, so a joint asked
+      // for at 100 is reported at the 60 that moved her.
+      const tookFrom = clampedPose(p);
       took = {
         gesture: p.gesture ?? null,
         ...Object.fromEntries(TOOK_KEYS
           .filter(key => p[key] !== '' && p[key] != null)
-          .map(key => [key, p[key]])),
+          .map(key => [key, tookFrom[key]])),
         placed: targets ? Object.keys(targets) : [],
         seconds: hold ? 0 : Math.round((until - t) * 10) / 10,
         amount: gain,
