@@ -104,7 +104,7 @@ without restarting zrb.
 | --- | --- |
 | `AvatarListActions` | Every clip she can play, by pool, with what it looks like and how long it takes. |
 | `AvatarAction` | Plays one once, alongside her words: an action by name (`Greeting`, `Goodbye`), or any clip by `pool/name` (`thinking/Thinking`). |
-| `AvatarPose` / `AvatarRest` | Moves her body itself, with no animation file — for a few seconds, or with `seconds=0` until `AvatarRest` lets go. The server keeps a held pose, so a window that reloads comes back in that posture. |
+| `AvatarPose` / `AvatarRest` | Moves her body itself, with no animation file — a gesture, hands, head, posture or single joints, at part or full strength — for a few seconds, or with `seconds=0` until `AvatarRest` lets go. The server keeps a held pose, so a window that reloads comes back in that posture. |
 | `AvatarBlink` | A blink or a wink she chose: `eyes="both"`, `"left"` or `"right"`, `seconds` 0.08–2. Nothing automatic calls it. |
 | `AvatarFace` | A feeling on her face on purpose: the five presets, or one of five blends no model carries as a shape. Fades after six seconds. Nothing automatic calls it. |
 | `AvatarAutonomy` | What she is willing to do on her own, and says so (see [Her own choices](#her-own-choices)). |
@@ -112,20 +112,33 @@ without restarting zrb.
 | `AvatarListModels` / `AvatarModel` | Which avatars exist, and switching every open window to another one. |
 | `AvatarStatus` | What the face last reported: whether anyone is at the desk and how that was decided, the camera, the avatar, the music. For asking again mid-turn. |
 
-**What `AvatarPose` takes.** Name only the joints that matter — the clip goes on breathing the rest,
-and naming every joint gives a statue, not a person. A call that names nothing poses nothing and
-answers with this table instead: every place, every joint the numbers go on, and the range each one
-is held in. The tool's own description carries only what a call needs to be made, because that
-description is read before every request; the ranges are paid by the call that poses.
+**What `AvatarPose` takes.** Prefer a **gesture** when one fits: `wave`, `bow`, `nod`, `shake`,
+`shrug`, `explain`, `think`, `shy`, `offer`, `self`, `peace`, `thumbs-up`, `cheer`, `stretch`,
+`clap`, `point`, `salute`, `facepalm`, `heart`, `listen`, `mouth-cover`. A gesture is a whole body
+tuned to read on
+any model — including its eye contact and the places its hands rest — and anything you name beside
+it overrides that part. Name only the joints that matter; the clip goes on breathing the rest, and
+naming every joint gives a statue, not a person. A call that names nothing poses nothing and answers
+with this table instead: every place, every joint the numbers go on, and the range each one is held
+in. The tool's own description carries only what a call needs to be made, because that description is
+read before every request; the ranges are paid by the call that poses.
 
 - **Each hand to a place** (placed by IK, so it fits any model): `chest`, `hips`, `belly`, `chin`,
-  `cheek`, `mouth`, `head`, `hip`, `forward`, `up`, `wave`. A placed hand's arm ignores `*_arm` and
-  `*_elbow`.
-- **Head**: `down`, `up`, `left`, `right`, `tilt-left`, `tilt-right`, `away`; or `[nod, turn, tilt]`.
+  `cheek`, `mouth`, `head`, `hip`, `forward`, `up`, `wave`, `wide`, `temple`, `forehead`, `ear`,
+  `shoulder`, `waist`, `thigh`, `back`; a palm direction `front`, `back`, `in`, `out`, `up`, `down`.
+  A placed hand's arm ignores `*_arm` and `*_elbow`.
+- **Head and spine**: a head direction (`down`, `up`, `left`, `right`, `tilt-left`, `tilt-right`,
+  `away`) or `[nod, turn, tilt]`, spread along the neck; a `neck` or `chest` turn to add one joint on
+  top of that.
 - **Posture**: `hunch`, `lean-forward`, `lean-back`, `stand-tall`.
 - **Joint by joint**, in degrees, each held within a natural range: fingers (`fist`, `point`,
   `peace`, `thumbs-up`, `ok`, `open`, `relaxed`, or each finger's curl), wrists, elbows, arms
-  (`[raise, forward]`), shoulders, spine, head, legs, knees, ankles.
+  (`[raise, forward]`), shoulders, spine, legs, knees, ankles, toes.
+- **How much**: `amount` from 0.1 to 1 takes part of the pose and leaves the rest to the clip — a
+  small nod instead of a whole one.
+- **Her face is solid**: a hand aimed at her head stops at the head's surface, measured from the
+  model itself (not a guessed sphere). It keeps the height and side you asked for and moves forward,
+  so a hand at the mouth stays at the mouth instead of sinking into it.
 - **Faces**: `pout` (angry and sad at half each), `smirk` (happy and angry), `worried` (sad and
   surprised), `delighted` (happy and surprised), `sleepy` (relaxed and sad), at `strength="soft"`,
   `"normal"` or `"strong"`.
@@ -133,8 +146,16 @@ description is read before every request; the ranges are paid by the call that p
 Try one without zrb:
 
 ```sh
+# a gesture, for five seconds
+curl -d '{"type":"pose","gesture":"explain","amount":0.8,"seconds":5}' localhost:7777/event
+# raw joints use the page's camelCase names
 curl -d '{"type":"pose","rightHand":"chin","head":"tilt-left","seconds":5}' localhost:7777/event
+# seconds 0 (or hold: true) keeps it until the release
+curl -d '{"type":"pose","gesture":"think","seconds":0}' localhost:7777/event
+curl -d '{"type":"pose","release":true}' localhost:7777/event
 ```
+
+The page has to be open (`http://localhost:7777/`) for anything to move; the server only relays.
 
 ## Her own choices
 
@@ -266,7 +287,7 @@ something back that she has said no to.
 | 8 | a feeling she chose | `AvatarFace` — nothing automatic calls it | it fades after six seconds |
 | 9 | a blink or wink she chose | `AvatarBlink` — nothing automatic calls it | it ends on its own (0.08–2 s) |
 | 10 | a blush, and a surprised face | the view — a close look at an uncovered `chest`, `hips` or `thighs` — and `autonomy.blush` | the camera, the model's `{"covers": ...}` notes, `AvatarAutonomy(blush=...)` |
-| 11 | gaze, blinking, the small smile | `js/expression.js` itself, always — except where the blink above is holding her lids | — |
+| 11 | gaze, blinking, the small smile, breathing | `js/expression.js` and `js/alive.js` themselves, always — except where the blink above is holding her lids | — |
 
 The loop under all of it keeps breathing: a pose names only the joints it means, and everything else
 goes on moving, which is what keeps a held pose from looking like a statue.
@@ -780,17 +801,17 @@ Constants with no setting of their own; edit the file to change them.
 
 | File | Constant | Value | What it does |
 | --- | --- | --- | --- |
-| `js/main.js` | `FPS` | 30 (`?fps=60` on the page) | Frames drawn per second; drawing is most of the CPU and GPU she uses. |
+| `js/main.js` | `IDLE_FPS` / `ACTIVE_FPS` | 30 / 60 (`?fps=` fixes one) | Frames drawn per second; 60 while she speaks, acts or changes a pose, where motion is visible, and 30 while idling. |
 | `js/main.js` | `LOOK` | cyan, violet, green, red, bright cyan | The glow colour per state. |
 | `js/framing.js` | default size | 60% of the screen | How big the app window starts, before zooming. |
 | `js/expression.js` | blinking | every 2–6 s, 0.12 s long | How often and how long she blinks. |
 | `js/expression.js` | smile | every 25–50 s for 3 s at 0.5; 2 s after a task | The soft `relaxed` smile. |
-| `js/expression.js` | thinking tilt / speaking nod | 0.12 / 0.04 rad | How far the head tilts while thinking and nods with the voice. |
+| `js/expression.js` | thinking tilt / speaking nod | 0.11 rad / up to 0.08 rad | How far the head tilts while thinking, and how it accents a phrase with the voice. |
 | `js/expression.js` | emotion | 0.6 for 6 s | How strong and how long she shows an emotion. |
-| `js/expression.js` | gaze | jumps every 0.6–3 s; glances away 18% (thinking 55%, speaking 8%) | How her eyes move around you. |
+| `js/expression.js` | gaze | saccades every 0.6–3 s; glances away 18% (thinking 55%, speaking 8%) | How her eyes move around you, and how far the neck and head follow them. |
 | `js/view.js` | `CLOSE` / `SHY` | under 0.6 of her height across / chest, hips, thighs | What counts as a close-up, and of what she is shy. |
 | `js/blush.js` | `OUT`, `SIZE`, `LIFT`, `DOWN` | 0.3, 0.32, 0.01, 0.45 | Where the blush sits, in eye widths; nudge them for a model whose blush sits off. |
-| `js/motion.js` | crossfade | 0.6 s (actions 0.3 s) | Blend time between animations. |
+| `js/motion.js` | crossfade | 0.6 s loops (actions 0.3 s) | Blend time between animations; loops overlap their last quarter so neither freezes. |
 | `js/motion.js` | loop speed | 0.9–1.1× (dances 1×) | Each loop plays a little faster or slower, so repeats never match exactly. |
 | `client.py` | `MOUTH_STEP` | 0.04 s | Audio per mouth value; the values are windowed across chunk boundaries, so one value is one step whatever the chunking. |
 | `zrb_init.py` | `AWAKE_HOURS` | 8:00–21:59 | When she may speak first. |
@@ -819,9 +840,10 @@ to zrb and the window connects to it.
 | `zrb_avatar/js/main.js` | Wires it together: loads the model, follows the server's events, draws each frame. |
 | `zrb_avatar/js/clips.js` | Loads the `.vrma` animations as clips for the model. |
 | `zrb_avatar/js/motion.js` | Which clip plays: the state's pool looping, actions once on top, a cover held at its last frame. |
+| `zrb_avatar/js/alive.js` | The breathing and slow posture drift under every clip and pose, so a held body is alive. |
 | `zrb_avatar/js/expression.js` | Her face: blinks, lip sync, eye contact, smiles, emotions and the five blends behind them, head tilt and nods. |
 | `zrb_avatar/js/view.js` | What the user is looking at: the part of her at the middle of the window, from which side, how close. |
-| `zrb_avatar/js/pose.js` | Her body moved by zrb (`AvatarPose`): hands placed by IK, head and posture, over the clip. |
+| `zrb_avatar/js/pose.js` | Her body moved by zrb (`AvatarPose`): gestures, hands placed by IK, head and posture, over the clip. |
 | `zrb_avatar/js/blush.js` | Her blush, placed from where her blink and mouth move her face. |
 | `zrb_avatar/js/framing.js` | The camera, and the app window's size: measures every clip's reach once, then frames it from any angle. |
 | `zrb_avatar/__main__.py` | The `zrb-avatar` command. |

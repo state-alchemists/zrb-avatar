@@ -2003,7 +2003,7 @@ class Handler(BaseHTTPRequestHandler):
                 isinstance(event, dict) and event.get("type") == "pose"
             ):  # a held pose outlives a reload
                 _pose.clear()  # a timed pose, like a release, replaces whatever was being held
-                if event.get("hold"):
+                if event.get("hold") or event.get("seconds") == 0:
                     _pose.update(event)
             _send_all(message)
         self.send_response(204)

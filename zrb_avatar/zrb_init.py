@@ -8,9 +8,10 @@ Loading this script turns the face on: zrb's state and speech go to the server
 also owns zrb's speech (`enable_speech`), so other init scripts should only set
 the voice (CFG.DEFAULT_LLM_SPEECH_BACKEND / _VOICE), not call `enable_speech`.
 zrb also gets eleven tools of hers: AvatarListActions lists her animations by pool with what each
-looks like, AvatarAction plays one once, AvatarPose moves her body itself (hands, head, posture) for a
-few seconds, AvatarRest lets go of a pose she is holding, AvatarBlink blinks or winks deliberately,
-AvatarFace puts a feeling on her face on purpose, AvatarAutonomy reads or changes what she may do
+looks like, AvatarAction plays one once, AvatarPose moves her body itself (a gesture, hands, head,
+posture, one joint at a time) for a few seconds, AvatarRest lets go of a pose she is holding,
+AvatarBlink blinks or winks deliberately, AvatarFace puts a feeling on her face on purpose,
+AvatarAutonomy reads or changes what she may do
 unasked, AvatarLook shows her own window as the user sees it, AvatarListModels lists the avatars (VRM
 models) with the one showing, AvatarModel switches to another, and AvatarStatus reports what the
 ambient line says.
@@ -696,10 +697,44 @@ POSE_HANDS = (
     "forward",
     "up",
     "wave",
+    "wide",
+    "temple",
+    "forehead",
+    "ear",
+    "shoulder",
+    "waist",
+    "thigh",
+    "back",
 )
 POSE_HEAD = ("down", "up", "left", "right", "tilt-left", "tilt-right", "away")
 POSE_BODY = ("lean-forward", "lean-back", "stand-tall", "hunch")
 POSE_FINGERS = ("open", "relaxed", "fist", "point", "peace", "thumbs-up", "ok")
+POSE_PALMS = ("front", "back", "in", "out", "up", "down")
+# Whole gestures, tuned to look right on any model: the easy way to move, and the one to reach for
+# first. Anything else named in the same call overrides that part of the gesture.
+POSE_GESTURES = (
+    "wave",
+    "bow",
+    "nod",
+    "shake",
+    "shrug",
+    "explain",
+    "think",
+    "shy",
+    "offer",
+    "self",
+    "peace",
+    "thumbs-up",
+    "cheer",
+    "stretch",
+    "clap",
+    "point",
+    "salute",
+    "facepalm",
+    "heart",
+    "listen",
+    "mouth-cover",
+)
 # The joints that take numbers, with the range each one is held in. Paid once, by a call that names
 # nothing, instead of by every request: a posed body needs the numbers, a turn that does not pose
 # does not need to read about them.
@@ -710,20 +745,25 @@ POSE_RANGES = (
     "forward -60 (behind) to 120 (toward the front)",
     "shoulder shrug -15 (down) to 30 (up)",
     "spine [bend, turn, side]: bend -30 (back) to 60 (forward), turn -45 to 45, side -30 to 30",
+    "neck [nod, turn, tilt]: nod -40 to 50, turn -70 to 70, tilt -40 to 40",
     "leg [forward, out]: forward -40 (behind) to 120 (thigh raised), out -20 to 80",
     "knee 0 (straight) to 150 (bent)",
     "ankle -40 (toes up) to 60 (toes pointed)",
+    "toe 0 (flat) to 60 (curled)",
 )
 Angles = list[float] | None
 
 
 def AvatarPose(
+    gesture: str = "",
     left_hand: str = "",
     right_hand: str = "",
     head: str | list[float] = "",
     body: str = "",
     left_fingers: str | list[float] = "",
     right_fingers: str | list[float] = "",
+    left_palm: str = "",
+    right_palm: str = "",
     left_wrist: Angles = None,
     right_wrist: Angles = None,
     left_elbow: float | None = None,
@@ -733,33 +773,36 @@ def AvatarPose(
     left_shoulder: float | None = None,
     right_shoulder: float | None = None,
     spine: Angles = None,
+    chest: Angles = None,
+    neck: Angles = None,
     left_leg: Angles = None,
     right_leg: Angles = None,
     left_knee: float | None = None,
     right_knee: float | None = None,
     left_ankle: float | None = None,
     right_ankle: float | None = None,
+    left_toe: float | None = None,
+    right_toe: float | None = None,
+    amount: float = 1,
     seconds: float = 5,
 ) -> str:
-    """Move your body yourself, for a few seconds, over the animation, then you ease back. Name only
-    what should move; what you leave out stays the animation's. Left and right are yours, not the
-    viewer's.
+    """Move your body yourself over the animation, then ease back. Prefer a gesture: wave, bow, nod,
+    shake, shrug, explain, think, shy, offer, self, peace, thumbs-up, cheer, stretch, clap, point,
+    salute, facepalm, heart, listen, mouth-cover. Anything else you name overrides that part of it.
+    Left and right are yours, not the viewer's.
 
-    left_hand / right_hand: chest, belly, hips, chin, cheek, mouth, head, hip, forward, up, wave
-    (a placed hand's arm ignores *_arm and *_elbow). head: down, up, left, right, tilt-left,
-    tilt-right, away; or [nod, turn, tilt]. body: lean-forward, lean-back, stand-tall, hunch.
-    left_fingers / right_fingers: open, relaxed, fist, point, peace, thumbs-up, ok; or how curled
-    each is, [thumb, index, middle, ring, little], 0 to 1. seconds: 1 to 30 holds it, 0 keeps it
-    until AvatarRest.
+    left_hand / right_hand: chest, belly, hips, chin, cheek, mouth, head, hip, forward, up, wave,
+    wide, temple, forehead, ear, shoulder, waist, thigh, back; a hand aimed at her head stops at its
+    surface instead of entering it. left_palm / right_palm: front, back, in, out, up, down. head:
+    down, up, left, right, tilt-left, tilt-right, away; or [nod, turn, tilt]. neck: [nod, turn, tilt].
+    body: lean-forward, lean-back, stand-tall, hunch. chest: [bend, turn, side]. *_fingers: open,
+    relaxed, fist, point, peace, thumbs-up, ok; or five curls 0 to 1. amount: 0.1 to 1, how much of
+    the pose to take. seconds: 1 to 30, 0 holds until AvatarRest.
 
-    The joints that take numbers — wrist, elbow, arm, shoulder, spine, leg, knee, ankle — and the
-    ranges they take: call AvatarPose() with nothing to move and it answers with the table. The clip
-    keeps breathing and shifting what you leave out, so a held pose still looks alive; naming every
-    joint is a statue.
+    Raw joints (wrist, elbow, arm, shoulder, spine, leg, knee, ankle, toe): call AvatarPose() with
+    nothing for the ranges. Name only what matters; the clip keeps breathing the rest.
 
-    E.g. embarrassed: right_hand="chest", left_hand="hips", head="away", body="hunch". Thinking:
-    right_hand="chin", head="tilt-left". A thumbs-up: right_arm=[20, 90], right_elbow=90,
-    right_fingers="thumbs-up". Use it to act out the moment, when no AvatarListActions clip fits.
+    E.g. gesture="wave"; gesture="think", head="tilt-left"; gesture="offer", right_palm="up".
     """
 
     def bad(value, allowed=(), n=0):
@@ -778,12 +821,15 @@ def AvatarPose(
         )
 
     checks = {
+        "gesture": (gesture, POSE_GESTURES, -1),
         "left_hand": (left_hand, POSE_HANDS, -1),
         "right_hand": (right_hand, POSE_HANDS, -1),
         "head": (head, POSE_HEAD, 3),
         "body": (body, POSE_BODY, -1),
         "left_fingers": (left_fingers, POSE_FINGERS, 5),
         "right_fingers": (right_fingers, POSE_FINGERS, 5),
+        "left_palm": (left_palm, POSE_PALMS, -1),
+        "right_palm": (right_palm, POSE_PALMS, -1),
         "left_wrist": (left_wrist, (), 2),
         "right_wrist": (right_wrist, (), 2),
         "left_elbow": (left_elbow, (), 1),
@@ -793,12 +839,16 @@ def AvatarPose(
         "left_shoulder": (left_shoulder, (), 1),
         "right_shoulder": (right_shoulder, (), 1),
         "spine": (spine, (), 3),
+        "chest": (chest, (), 3),
+        "neck": (neck, (), 3),
         "left_leg": (left_leg, (), 2),
         "right_leg": (right_leg, (), 2),
         "left_knee": (left_knee, (), 1),
         "right_knee": (right_knee, (), 1),
         "left_ankle": (left_ankle, (), 1),
         "right_ankle": (right_ankle, (), 1),
+        "left_toe": (left_toe, (), 1),
+        "right_toe": (right_toe, (), 1),
     }
     for name, (value, allowed, n) in checks.items():
         if bad(value, allowed, n):
@@ -809,13 +859,20 @@ def AvatarPose(
             return f"{name} must be {' or '.join(x for x in (choices and f'one of {choices}', shape) if x)}; got {value!r}."
     if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
         return f"seconds must be a number; got {seconds!r}."
+    if isinstance(amount, bool) or not isinstance(amount, (int, float)):
+        return f"amount must be a number; got {amount!r}."
+    amount = max(0.1, min(1.0, float(amount)))
     moved = {
         name: value for name, (value, _, _) in checks.items() if value not in ("", None)
     }
     if not moved:
         return (
-            "Nothing to move. Places: hands "
+            "Nothing to move. Gestures: "
+            + ", ".join(POSE_GESTURES)
+            + ". Places: hands "
             + ", ".join(POSE_HANDS)
+            + "; palms "
+            + ", ".join(POSE_PALMS)
             + "; head "
             + ", ".join(POSE_HEAD)
             + " or [nod, turn, tilt]; body "
@@ -833,7 +890,11 @@ def AvatarPose(
         part.title() for part in name.split("_")[1:]
     )  # noqa: E731
     sent = {camel(name): value for name, value in moved.items()}
+    if amount != 1:
+        sent["amount"] = amount
     described = ", ".join(f"{k}: {v}" for k, v in moved.items())
+    if amount != 1:
+        described += f" (amount {amount:g})"
     if holding:
         send({"type": "pose", "hold": True, **sent})
         return f"Holding {described} until you let go (AvatarRest)."

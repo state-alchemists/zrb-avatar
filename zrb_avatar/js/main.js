@@ -11,6 +11,7 @@ import { createExpression } from './expression.js';
 import { createView } from './view.js';
 import { createBlush } from './blush.js';
 import { createPose } from './pose.js';
+import { createAlive } from './alive.js';
 import { createDesktop } from './desktop.js';
 import { createAudio } from './audio.js';
 import { createCamera } from './camera.js';
@@ -20,8 +21,10 @@ import { showHistory, addTurn } from './history.js';
 // state -> glow colour
 const LOOK = { idle: '#33ccff88', thinking: '#a6f', tool: '#3f9', attention: '#f46', permission: '#f22', speaking: '#6ef' };
 const params = new URLSearchParams(location.search);
-// Frames drawn per second; her motion is smooth at 30, and drawing costs the most CPU and GPU.
-const FPS = Number(params.get('fps')) || 30;
+// Frames drawn per second: 30 while idling saves CPU/GPU, 60 while speaking, dancing, acting
+// or transitioning a pose keeps lip sync, saccades and hair physics fluid; ?fps= fixes one rate.
+const FIXED_FPS = Number(params.get('fps')) || 0;
+const IDLE_FPS = 30, ACTIVE_FPS = 60;
 if (params.has('app')) document.documentElement.classList.add('app');
 const statusEl = document.getElementById('status');
 let frame = () => {}; // set once the model is loaded
@@ -540,7 +543,7 @@ async function showModel(name, ticket) {
   VRMUtils.removeUnnecessaryVertices(vrm.scene); // less memory and skinning work, same look
   VRMUtils.removeUnnecessaryJoints(vrm.scene);
   // These measure her as she stands now, in her rest pose, so before any clip moves her.
-  const blush = createBlush(vrm), pose = createPose(vrm);
+  const blush = createBlush(vrm), pose = createPose(vrm), alive = createAlive(vrm);
   const view = createView(vrm, camera, seen => {
     if (seen.shy && !shy && autonomy.blush) her?.expression.show('surprised'); // at once; zrb's reply may follow
     shy = seen.shy;
@@ -565,10 +568,11 @@ async function showModel(name, ticket) {
     VRMUtils.deepDispose(her.vrm.scene);
   }
   scene.add(vrm.scene);
-  her = { name, vrm, mixer, clips, clipName, blush, pose, view, framing,
+  her = { name, vrm, mixer, clips, clipName, blush, pose, alive, view, framing,
     motion: createMotion(mixer, clips), expression: createExpression(vrm, camera, scene) };
   blush.set(shy && autonomy.blush);
   window.face = { vrm, scene, renderer, camera, mixer, clips, THREE }; // for inspecting from devtools
+  window.face.her = her; // and everything the page moves her with: pose, motion, expression
   frame = framing.frame;
   frame();
   // The camera came back where this window left it (framing.js keeps the view), so the window is
@@ -1135,22 +1139,48 @@ function connect(name) {
   events.onopen = () => { if (lost) location.reload(); };
 }
 
+// Actions whose full-body motion looks awkward if her eyes stay glued to the camera.
+const LOOK_AWAY_ACTIONS = /(?:^|\/)(?:Death|Roll|HitHead|HitChest|PlantSeed|PickUpTable)(?:-mirror)?$/;
+const CLOSE_EYES_ACTIONS = /(?:^|\/)Death(?:-mirror)?$/;
+const MAX_STEP = 0.05; // cap dt so tab switches or stalls never explode SpringBone hair/cloth physics
+
 const clock = new THREE.Clock();
 let dt = 0;
 renderer.setAnimationLoop(() => {
   dt += clock.getDelta();
-  if (dt < 0.9 / FPS) return; // the display may refresh faster; 0.9 so jitter never skips a frame
-  const { vrm, mixer, expression, pose, blush } = her;
+  const { vrm, mixer, motion, expression, pose, alive, blush, clipName } = her;
+  const active = expression.speaking || motion.acting || pose.moving
+    || state === 'speaking' || motion.playing === 'dance';
+  const fps = FIXED_FPS || (active ? ACTIVE_FPS : IDLE_FPS);
+  if (dt < 0.9 / fps) return; // the display may refresh faster; 0.9 so jitter never skips a frame
+  const step = Math.min(dt, MAX_STEP);
+  dt = 0;
   if (expression.speaking && state === 'idle') setState('speaking');
   if (!expression.speaking && state === 'speaking') setState('idle');
   if (!expression.speaking) speechEnded(); // the voice just stopped: a pending clear takes effect here
-  expression.pose(dt, state, () => { mixer.update(dt); pose.apply(dt); });
-  vrm.update(dt);
-  blush.update(dt);
+  motion.tick();
+  const aliveIntensity = motion.held ? 1
+    : (motion.acting || motion.playing === 'dance') ? 0.15
+    : pose.active ? 0.75 : 0.5;
+  const playingName = clipName.get(motion.clip) ?? '';
+  const hint = pose.hint;
+  if (motion.acting && LOOK_AWAY_ACTIONS.test(playingName)) {
+    hint.look = Math.min(hint.look, 0.15);
+    if (CLOSE_EYES_ACTIONS.test(playingName)) hint.closeEyes = true;
+  } else if (motion.held) {
+    hint.look = Math.min(hint.look, 0.6);
+  }
+  expression.pose(step, state, () => {
+    mixer.update(step);
+    alive.apply(step, aliveIntensity);
+    pose.apply(step);
+  }, hint);
+  vrm.update(step);
+  blush.update(step);
   renderer.render(scene, camera);
   desktop.drawn();
   placeControls(); // beside her feet, which move when the camera or the zoom does
   expression.undo();
   pose.undo();
-  dt = 0;
+  alive.undo();
 });
