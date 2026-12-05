@@ -746,9 +746,24 @@ assert server._pose == {"type": "pose", "hold": True, "rightHand": "chest"}
 reloaded = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
 reloaded.request("GET", "/events")
 reloaded_events = reloaded.getresponse()
-assert {"type": "pose", "hold": True, "rightHand": "chest"} in [
+assert {
+    "type": "pose",
+    "hold": True,
+    "rightHand": "chest",
+} in [
     next_event(reloaded_events) for _ in range(3)
 ]  # after music and model
+# `seconds: 0` is the tool's hold, and the raw event can say it that way too: a page that loads
+# later must come back in that posture, not free.
+assert post_event('{"type":"pose","seconds":0,"head":"up"}') == 204
+assert next_event(stream)["type"] == "pose"
+assert server._pose == {"type": "pose", "seconds": 0, "head": "up"}
+reloaded_held = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+reloaded_held.request("GET", "/events")
+reloaded_held_events = reloaded_held.getresponse()
+assert {"type": "pose", "seconds": 0, "head": "up"} in [
+    next_event(reloaded_held_events) for _ in range(3)
+]
 assert post_event('{"type":"pose","release":true}') == 204
 assert next_event(stream) == {"type": "pose", "release": True}
 assert server._pose == {}
@@ -2347,6 +2362,8 @@ for name, table in (
     ("HEAD", "POSE_HEAD"),
     ("BODY", "POSE_BODY"),
     ("FINGERS", "POSE_FINGERS"),
+    ("PALMS", "POSE_PALMS"),
+    ("GESTURES", "POSE_GESTURES"),
 ):
     block = re.search(rf"^const {name} = \{{(.*?)^\}};", pose_js, re.S | re.M).group(1)
     for offered in _offered_names(table):
@@ -2493,7 +2510,18 @@ face_zrb.send = sent.append
 try:
     table = face_zrb.AvatarPose()
     assert table.startswith("Nothing to move.")
-    for joint in ("wrist", "elbow", "arm", "shoulder", "spine", "leg", "knee", "ankle"):
+    for joint in (
+        "wrist",
+        "elbow",
+        "arm",
+        "shoulder",
+        "spine",
+        "neck",
+        "leg",
+        "knee",
+        "ankle",
+        "toe",
+    ):
         assert f"{joint} " in table, joint
     assert "0 keeps it until AvatarRest" in table
     assert sent == []  # the table is an answer, not a pose
@@ -2501,6 +2529,30 @@ try:
         "Holding left_hand: chest until you let go (AvatarRest)."
     )
     assert sent[-1] == {"type": "pose", "hold": True, "leftHand": "chest"}
+    # A gesture is one name; the joints it leaves out keep breathing under it. `amount` is how much
+    # of it she takes, and a single neck/chest/toe turn is still a pose of its own.
+    assert face_zrb.AvatarPose(
+        gesture="clap",
+        amount=0.4,
+        chest=[2, 0, 0],
+        neck=[0, 5, 0],
+        left_toe=10,
+        seconds=5,
+    ) == (
+        "Holding gesture: clap, chest: [2, 0, 0], neck: [0, 5, 0], "
+        "left_toe: 10 (amount 0.4) for 5 s."
+    )
+    assert sent[-1] == {
+        "type": "pose",
+        "seconds": 5.0,
+        "gesture": "clap",
+        "chest": [2, 0, 0],
+        "neck": [0, 5, 0],
+        "leftToe": 10,
+        "amount": 0.4,
+    }
+    assert face_zrb.AvatarPose(amount="half").startswith("amount must be a number")
+    assert face_zrb.AvatarPose(chest=[1, 2]).startswith("chest must be")
 finally:
     face_zrb.send = real_send
 
