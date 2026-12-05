@@ -294,6 +294,12 @@ _view_lock = threading.Lock()
 _pose: dict = (
     {}
 )  # the pose she holds ({"hold": true, ...}), for pages that connect later
+# What the page made of the pose it took, by the nonce the caller sent with it: the answer a tool
+# waits for, so `AvatarPose` can say what moved rather than repeat what it asked for. Three are
+# kept -- a caller polls for its own, and a page answering late must not push aside the one being
+# read -- and the oldest goes when a fourth arrives.
+_posed: dict[str, dict] = {}
+POSED_KEPT = 3
 _autonomy: dict = dict(AUTONOMY_DEFAULTS)  # what she agreed to; see load_autonomy()
 _snapshots: dict[str, dict] = (
     {}
@@ -1256,6 +1262,33 @@ def broadcast(message: str) -> None:
         _send_all(message)
 
 
+def remember_posed(event: dict) -> bool:
+    """Keep a page's account of the pose it took, under the nonce the caller sent with it.
+
+    False when the event names no nonce: there would be nothing to look it up by, and a report
+    nobody can find is not a report. The caller is not told either way -- it polls
+    `posed_report` -- so this is the page's half only.
+    """
+    nonce = event.get("nonce")
+    if not isinstance(nonce, str) or not nonce:
+        return False
+    took = event.get("took")
+    with _lock:
+        _posed.pop(nonce, None)  # a repeat keeps its position: the newest is the last
+        _posed[nonce] = took if isinstance(took, dict) else {}
+        while len(_posed) > POSED_KEPT:
+            _posed.pop(next(iter(_posed)), None)
+    return True
+
+
+def posed_report(nonce: str) -> dict | None:
+    """What a page made of the pose sent with *nonce*; None while no page has answered it."""
+    if not nonce:
+        return None
+    with _lock:
+        return _posed.get(nonce)
+
+
 def voice_state() -> dict:
     """What zrb can do with a page: speak through it, and hear it -- and what to call itself.
 
@@ -1550,6 +1583,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(clips())
         if path == "/view":
             return self._json(_view)
+        if path == "/posed":  # what the page made of a pose, for the tool that sent it
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            report = posed_report(query.get("nonce", [""])[0])
+            if report is None:
+                return self.send_error(404, "no page has answered that pose yet")
+            return self._json(report)
         if path == "/music":
             return self._json(music_state())
         if path == "/autonomy":
@@ -1960,6 +1999,15 @@ class Handler(BaseHTTPRequestHandler):
             answer_choice(event.get("id"), event.get("choice"))
             # Answered whether it was taken or not, and never relayed: a page a moment behind is not a
             # fault to report, and another page has nothing to do with an answer that was not its own.
+            self.send_response(204)
+            self.end_headers()
+            return
+        if (
+            isinstance(event, dict) and event.get("type") == "posed"
+        ):  # a page: the pose it took, for the caller that is waiting on it
+            if not remember_posed(event):
+                return self.send_error(400, "a posed report is found by its nonce")
+            # Not relayed: this answers one caller, and another page has nothing to do with it.
             self.send_response(204)
             self.end_headers()
             return

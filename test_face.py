@@ -4,6 +4,7 @@ import http.client
 import importlib
 import json
 import os
+import queue
 import struct
 import sys
 import tempfile
@@ -2505,8 +2506,9 @@ finally:
 # A pose, and the table it hands out. A call naming nothing used to be an error; it is now the place
 # and joint table, which is where the description's long ranges went: the words a pose needs are paid
 # by the call that poses, not by every request that might.
-sent, real_send = [], face_zrb.send
+sent, real_send, real_ask = [], face_zrb.send, face_zrb.ask
 face_zrb.send = sent.append
+face_zrb.ask = lambda path, timeout=2: None  # no window: nobody to answer for the pose
 try:
     table = face_zrb.AvatarPose()
     assert table.startswith("Nothing to move.")
@@ -2527,8 +2529,11 @@ try:
     assert sent == []  # the table is an answer, not a pose
     assert face_zrb.AvatarPose(left_hand="chest", seconds=0) == (
         "Holding left_hand: chest until you let go (AvatarRest)."
+        " No page answered within 0.3 s, so this may have reached nobody."
     )
-    assert sent[-1] == {"type": "pose", "hold": True, "leftHand": "chest"}
+    # A pose is named, so the page's answer can be matched to this one and not the pose before it.
+    assert sent[-1] == {"type": "pose", "hold": True, "leftHand": "chest", "nonce": sent[-1]["nonce"]}
+    assert len(sent[-1]["nonce"]) == 8 and all(c in "0123456789abcdef" for c in sent[-1]["nonce"])
     # A gesture is one name; the joints it leaves out keep breathing under it. `amount` is how much
     # of it she takes, and a single neck/chest/toe turn is still a pose of its own.
     assert face_zrb.AvatarPose(
@@ -2541,6 +2546,7 @@ try:
     ) == (
         "Holding gesture: clap, chest: [2, 0, 0], neck: [0, 5, 0], "
         "left_toe: 10 (amount 0.4) for 5 s."
+        " No page answered within 0.3 s, so this may have reached nobody."
     )
     assert sent[-1] == {
         "type": "pose",
@@ -2550,11 +2556,43 @@ try:
         "neck": [0, 5, 0],
         "leftToe": 10,
         "amount": 0.4,
+        "nonce": sent[-1]["nonce"],
     }
+    assert sent[-2]["nonce"] != sent[-1]["nonce"], "two poses shared one nonce, so one answer fits both"
     assert face_zrb.AvatarPose(amount="half").startswith("amount must be a number")
     assert face_zrb.AvatarPose(chest=[1, 2]).startswith("chest must be")
 finally:
-    face_zrb.send = real_send
+    face_zrb.send, face_zrb.ask = real_send, real_ask
+
+# And what the page says it took, which is the answer the old receipt never gave: the gesture written
+# out as the joints it became, and each joint in the words it was asked for. A pose that came out as
+# a different one is then a sentence the model can read, not something only the eye would catch.
+sent, real_send, real_ask = [], face_zrb.send, face_zrb.ask
+asked = []
+took = {
+    "gesture": "wave",
+    "rightHand": "wave",
+    "head": "tilt-left",
+    "spine": [0, 0, -3],
+    "placed": ["left"],
+    "seconds": 5,
+}
+face_zrb.send = sent.append
+face_zrb.ask = lambda path, timeout=2: (asked.append(path), took)[1]
+try:
+    said = face_zrb.AvatarPose(gesture="wave", seconds=5)
+    assert said == (
+        "Holding gesture: wave for 5 s. The page took gesture wave; right hand wave; "
+        "head tilt-left; spine bend 0, turn 0, side -3; hand placed by IK on left; for 5 s."
+    ), said
+    assert asked[-1] == f"posed?nonce={sent[-1]['nonce']}", (
+        "the tool asked for a pose other than the one it sent, so a slow page answers the wrong one"
+    )
+    # A report that says nothing still reads as an answer rather than a sentence with a hole in it.
+    took.clear()
+    assert face_zrb.describe_took({}) == "the pose as given"
+finally:
+    face_zrb.send, face_zrb.ask = real_send, real_ask
 
 # The faces and the strengths the tool offers are exactly the ones the page knows: a name in one
 # list and not in the other is a call that answers "pout" and changes nothing on screen.
@@ -3577,6 +3615,43 @@ try:
 finally:
     server.TOKEN = ""  # back to a plain local run, which is what the rest of this file assumes
 assert guarded("/models")[0] == 200  # nothing set: answered as before
+
+# A pose's report: the page says what it took, the caller finds it by the nonce it sent, and no other
+# page hears about it -- it answers one caller, and one page's pose is not another's news.
+page_queue = queue.Queue()
+with server._lock:
+    server._clients.add(page_queue)
+try:
+    assert guarded_post(
+        "/event", '{"type":"posed","nonce":"n-pose","took":{"gesture":"wave"}}'
+    ) == 204
+    assert page_queue.empty(), "a pose report was relayed to the pages"
+finally:
+    with server._lock:
+        server._clients.discard(page_queue)
+assert json.loads(guarded("/posed?nonce=n-pose")[1]) == {"gesture": "wave"}
+assert guarded("/posed?nonce=another")[0] == 404  # no page has answered that one
+assert guarded_post("/event", '{"type":"posed","took":{}}') == 400  # no nonce: nothing could find it
+# The record is bounded: a burst of poses must not grow it for ever, and the newest few still answer,
+# because the caller is one pose behind the page at most.
+for i in range(server.POSED_KEPT + 2):
+    assert guarded_post(
+        "/event", json.dumps({"type": "posed", "nonce": f"n{i}", "took": {"seconds": i}})
+    ) == 204
+assert guarded("/posed?nonce=n0")[0] == 404, "the record kept every pose ever taken"
+assert json.loads(guarded(f"/posed?nonce=n{server.POSED_KEPT + 1}")[1]) == {
+    "seconds": server.POSED_KEPT + 1
+}
+# The page's half: the pose module keeps what it took, and the page sends it back under the nonce it
+# was sent with. Read from the text, because there is no browser here to ask.
+pose_js = (server.HERE / "js" / "pose.js").read_text()
+main_js = (server.HERE / "js" / "main.js").read_text()
+assert re.search(r"get took\(\) \{ return took; \}", pose_js), (
+    "the pose no longer says what it took, so a caller is back to its own receipt"
+)
+assert re.search(r"type: 'posed', nonce: msg\.nonce, took: her\.pose\.took", main_js), (
+    "the page no longer reports a pose under the nonce it was sent with"
+)
 
 # The conversation, for the page's history: zrb sends a turn as it happens, and a page that was not open
 # for it reads the turns back when it connects. The words arrive from zrb's own side, so nothing here

@@ -753,6 +753,78 @@ POSE_RANGES = (
 )
 Angles = list[float] | None
 
+# What each list of numbers means, in the order it is sent: the words the docstring uses, so the
+# page's report reads back the way the pose was asked for instead of as a bare list of floats.
+POSE_AXES = {
+    "leftArm": ("raise", "forward"),
+    "rightArm": ("raise", "forward"),
+    "leftWrist": ("bend", "twist"),
+    "rightWrist": ("bend", "twist"),
+    "spine": ("bend", "turn", "side"),
+    "chest": ("bend", "turn", "side"),
+    "neck": ("nod", "turn", "tilt"),
+    "leftLeg": ("forward", "out"),
+    "rightLeg": ("forward", "out"),
+}
+
+
+def _spaced(name: str) -> str:
+    """`rightHand` as `right hand`: a field's name said as words."""
+    return "".join(f" {c.lower()}" if c.isupper() else c for c in name)
+
+
+def describe_took(took: dict) -> str:
+    """A page's account of a pose, in the pose's own words: what it took, and nothing it did not.
+
+    The gesture is named and then expanded, because the expansion is the part a caller cannot
+    otherwise see: `gesture="wave"` arriving as `right hand wave, head tilt-left, spine [side -3]`
+    is how a preset that put a hand somewhere else becomes visible.
+    """
+    parts = []
+    gesture = took.get("gesture")
+    if isinstance(gesture, str) and gesture:
+        parts.append(f"gesture {gesture}")
+    for name, value in took.items():
+        if name in ("gesture", "seconds", "amount", "placed"):
+            continue
+        label = _spaced(name)
+        axes = POSE_AXES.get(name)
+        if isinstance(value, (list, tuple)):
+            numbers = [v for v in value if isinstance(v, (int, float))]
+            if axes and len(numbers) == len(axes) == len(value):
+                parts.append(
+                    f"{label} " + ", ".join(f"{a} {n:g}" for a, n in zip(axes, numbers))
+                )
+            else:
+                parts.append(f"{label} {[round(v, 2) if isinstance(v, (int, float)) else v for v in value]}")
+        else:
+            parts.append(f"{label} {value}")
+    placed = took.get("placed")
+    if isinstance(placed, list) and placed:
+        parts.append(("hands" if len(placed) > 1 else "hand") + f" placed by IK on {', '.join(str(p) for p in placed)}")
+    seconds = took.get("seconds")
+    if isinstance(seconds, (int, float)):
+        parts.append(f"for {seconds:g} s" if seconds else "until AvatarRest")
+    return "; ".join(parts) or "the pose as given"
+
+
+def what_the_page_took(nonce: str, timeout: float = 0.3) -> str:
+    """The page's account of the pose sent with *nonce*, as the end of the tool's answer.
+
+    A page applies a pose on its next frame and answers on its own thread, so the report is a round
+    trip behind the request. Waiting for ever would hang the tool on a window that is not open, so
+    the wait is short and its absence is said out loud: a pose that reached no page is exactly the
+    case the old receipt hid.
+    """
+    end = time.monotonic() + timeout
+    while True:
+        took = ask(f"posed?nonce={urllib.parse.quote(nonce)}", timeout=0.2)
+        if isinstance(took, dict):
+            return " The page took " + describe_took(took) + "."
+        if time.monotonic() >= end:
+            return f" No page answered within {timeout:g} s, so this may have reached nobody."
+        time.sleep(0.02)
+
 
 def AvatarPose(
     gesture: str = "",
@@ -803,6 +875,8 @@ def AvatarPose(
     nothing for the ranges. Name only what matters; the clip keeps breathing the rest.
 
     E.g. gesture="wave"; gesture="think", head="tilt-left"; gesture="offer", right_palm="up".
+
+    The answer says what the page took, a gesture expanded, so one that came out as another is visible.
     """
 
     def bad(value, allowed=(), n=0):
@@ -895,11 +969,16 @@ def AvatarPose(
     described = ", ".join(f"{k}: {v}" for k, v in moved.items())
     if amount != 1:
         described += f" (amount {amount:g})"
+    # Named, so the page can answer this pose and not the one before it: the tool then says what
+    # the page took, instead of repeating what it asked for.
+    nonce = os.urandom(4).hex()
     if holding:
-        send({"type": "pose", "hold": True, **sent})
-        return f"Holding {described} until you let go (AvatarRest)."
-    send({"type": "pose", "seconds": seconds, **sent})
-    return f"Holding {described} for {seconds:g} s."
+        send({"type": "pose", "hold": True, "nonce": nonce, **sent})
+        receipt = f"Holding {described} until you let go (AvatarRest)."
+    else:
+        send({"type": "pose", "seconds": seconds, "nonce": nonce, **sent})
+        receipt = f"Holding {described} for {seconds:g} s."
+    return receipt + what_the_page_took(nonce)
 
 
 def AvatarRest() -> str:

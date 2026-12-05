@@ -382,6 +382,18 @@ export function createPose(vrm) {
   // Layers: oldest to newest. Switching from pose A to pose B lets A spring down while B springs
   // up at the same frequency, so the transition blends directly from A into B with no 1-frame snap.
   let layers = [], t = 0;
+  // What the last `set` actually took: the fields as the page read them, after a gesture was
+  // expanded and every value was held within its range. `main.js` sends it back under the nonce the
+  // caller used, so a pose that came out as a different one is something the model can read, not
+  // only something the eye has to catch.
+  let took = null;
+  const TOOK_KEYS = [
+    'leftHand', 'rightHand', 'leftPalm', 'rightPalm', 'head', 'body',
+    'leftArm', 'rightArm', 'leftElbow', 'rightElbow', 'leftShoulder', 'rightShoulder',
+    'leftWrist', 'rightWrist', 'spine', 'chest', 'neck',
+    'leftLeg', 'rightLeg', 'leftKnee', 'rightKnee', 'leftAnkle', 'rightAnkle',
+    'leftToe', 'rightToe', 'leftFingers', 'rightFingers',
+  ];
   const saved = [], seen = new Set(), q = new THREE.Quaternion(), r = new THREE.Quaternion(), e = new THREE.Euler();
   const S = new THREE.Vector3(), T = new THREE.Vector3(), P = new THREE.Vector3(), E = new THREE.Vector3(), v = new THREE.Vector3();
   const X1 = new THREE.Vector3(), Y1 = new THREE.Vector3(), Z1 = new THREE.Vector3();
@@ -666,6 +678,9 @@ export function createPose(vrm) {
       }
       return { look, closeEyes };
     },
+    // What `set` last took, for the report a caller waits for (`main.js` sends it back under its
+    // nonce). Null until the first pose: a page that has not been posed has nothing to report.
+    get took() { return took; },
     // Places, gestures and presets by name (gesture, leftHand, rightHand, leftPalm, rightPalm,
     // head, body), joint angles (see jointAngles), seconds; whatever is not named stays the clip's.
     set(raw) {
@@ -704,6 +719,18 @@ export function createPose(vrm) {
       layers = [...outgoing, {
         wanted, angles, start: t, until, w: 0, v: 0, gain, look, closeEyes: !!preset?.closeEyes, safe: {},
       }];
+      // What this pose took, in the caller's own vocabulary -- and a gesture's expansion with it,
+      // which is the part a caller cannot otherwise see. Only the fields it named: an empty string
+      // means "the clip keeps that", and saying so would read as an instruction to move it.
+      took = {
+        gesture: p.gesture ?? null,
+        ...Object.fromEntries(TOOK_KEYS
+          .filter(key => p[key] !== '' && p[key] != null)
+          .map(key => [key, p[key]])),
+        placed: targets ? Object.keys(targets) : [],
+        seconds: hold ? 0 : Math.round((until - t) * 10) / 10,
+        amount: gain,
+      };
     },
     // Let go: eases out from wherever it was, and the clip has her body again.
     release() { for (const l of layers) l.until = 0; },

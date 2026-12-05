@@ -123,6 +123,13 @@ with this table instead: every place, every joint the numbers go on, and the ran
 in. The tool's own description carries only what a call needs to be made, because that description is
 read before every request; the ranges are paid by the call that poses.
 
+**And what it took.** A pose's answer is not only the receipt: each pose is sent with a nonce, the
+page applies it on its next frame and reports what it read — a gesture written out as the joints it
+became, every joint in the words it was asked for — and the tool says that back, as in `The page
+took gesture wave; right hand wave; head tilt-left; spine bend 0, turn 0, side -3; for 5 s`. When no
+window answers within 0.3 s the answer says so, because a pose that reached no page looks exactly
+like one that did. A pose that came out as another one is then something the model can read.
+
 - **Each hand to a place** (placed by IK, so it fits any model): `chest`, `hips`, `belly`, `chin`,
   `cheek`, `mouth`, `head`, `hip`, `forward`, `up`, `wave`, `wide`, `temple`, `forehead`, `ear`,
   `shoulder`, `waist`, `thigh`, `back`; a palm direction `front`, `back`, `in`, `out`, `up`, `down`.
