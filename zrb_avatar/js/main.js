@@ -1075,6 +1075,17 @@ function onEvent({ data }) {
       .catch(() => {});
   } else if (msg.type === 'pose') {
     msg.release ? her.pose.release() : her.pose.set(msg);
+    // A caller that named itself gets the page's own account of what it took -- the joints it read,
+    // the gesture already expanded. Only a pose, never a release: there is nothing to report about
+    // letting go, and a caller waiting on one is waiting for something else.
+    if (msg.nonce && !msg.release) {
+      fetch('event', {
+        method: 'POST',
+        body: JSON.stringify({
+          type: 'posed', nonce: msg.nonce, model: her.name, took: her.pose.took ?? {},
+        }),
+      }).catch(() => {}); // a page that cannot answer leaves the caller to time out and say so
+    }
   } else if (msg.type === 'cover') {
     coverWith(msg.pool);
   } else if (msg.type === 'blink') {
