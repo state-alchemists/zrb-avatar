@@ -2588,6 +2588,11 @@ try:
     assert asked[-1] == f"posed?nonce={sent[-1]['nonce']}", (
         "the tool asked for a pose other than the one it sent, so a slow page answers the wrong one"
     )
+    # Two windows can be open on different models, so the answer names the one that took it.
+    took["model"] = "tara-harness-coat-charcoal"
+    assert face_zrb.describe_took(took).endswith("; on tara-harness-coat-charcoal"), (
+        "the answer does not say whose body took the pose, and two windows can be open"
+    )
     # A report that says nothing still reads as an answer rather than a sentence with a hole in it.
     took.clear()
     assert face_zrb.describe_took({}) == "the pose as given"
@@ -3617,19 +3622,33 @@ finally:
 assert guarded("/models")[0] == 200  # nothing set: answered as before
 
 # A pose's report: the page says what it took, the caller finds it by the nonce it sent, and no other
-# page hears about it -- it answers one caller, and one page's pose is not another's news.
+# page hears about it -- it answers one caller, and one page's pose is not another's news. The first
+# answer stands, and it carries the model that page was showing.
 page_queue = queue.Queue()
 with server._lock:
     server._clients.add(page_queue)
 try:
     assert guarded_post(
-        "/event", '{"type":"posed","nonce":"n-pose","took":{"gesture":"wave"}}'
+        "/event",
+        '{"type":"posed","nonce":"n-pose","model":"mine","took":{"gesture":"wave"}}',
     ) == 204
     assert page_queue.empty(), "a pose report was relayed to the pages"
 finally:
     with server._lock:
         server._clients.discard(page_queue)
-assert json.loads(guarded("/posed?nonce=n-pose")[1]) == {"gesture": "wave"}
+assert json.loads(guarded("/posed?nonce=n-pose")[1]) == {"gesture": "wave", "model": "mine"}
+# The first page to answer a pose is the one the caller hears from: a second window, showing another
+# model, reports the same nonce with different numbers, and it must not replace what was already read.
+assert guarded_post(
+    "/event", '{"type":"posed","nonce":"n-pose","took":{"gesture":"bow"}}'
+) == 204
+assert json.loads(guarded("/posed?nonce=n-pose")[1]) == {
+    "gesture": "wave",
+    "model": "mine",
+}, (
+    "a second page's report replaced the first, so the caller reads a body that may not be the one "
+    "it saw"
+)
 assert guarded("/posed?nonce=another")[0] == 404  # no page has answered that one
 assert guarded_post("/event", '{"type":"posed","took":{}}') == 400  # no nonce: nothing could find it
 # The record is bounded: a burst of poses must not grow it for ever, and the newest few still answer,
@@ -3656,9 +3675,10 @@ assert re.search(r"function clampedPose\(p\) \{", pose_js) and "RANGE.spineBend"
 assert re.search(r"get took\(\) \{ return took; \}", pose_js), (
     "the pose no longer says what it took, so a caller is back to its own receipt"
 )
-assert re.search(r"type: 'posed', nonce: msg\.nonce, took: her\.pose\.took", main_js), (
-    "the page no longer reports a pose under the nonce it was sent with"
+assert re.search(r"type: 'posed', nonce: msg\.nonce, model: her\.name", main_js), (
+    "the page no longer reports a pose under the nonce it was sent with, naming the model it shows"
 )
+assert "took: her.pose.took ?? {}" in main_js, "the report no longer carries what the pose took"
 
 # The conversation, for the page's history: zrb sends a turn as it happens, and a page that was not open
 # for it reads the turns back when it connects. The words arrive from zrb's own side, so nothing here

@@ -125,10 +125,13 @@ read before every request; the ranges are paid by the call that poses.
 
 **And what it took.** A pose's answer is not only the receipt: each pose is sent with a nonce, the
 page applies it on its next frame and reports what it read — a gesture written out as the joints it
-became, every joint in the words it was asked for — and the tool says that back, as in `The page
-took gesture wave; right hand wave; head tilt-left; spine bend 0, turn 0, side -3; for 5 s`. When no
-window answers within 0.3 s the answer says so, because a pose that reached no page looks exactly
-like one that did. A pose that came out as another one is then something the model can read.
+became, every joint in the words it was asked for, held within its range the way the page holds it —
+and the tool says that back, as in `The page took gesture wave; right hand wave; head tilt-left;
+spine bend 0, turn 0, side -3; for 5 s; on <model>`. The first page to answer a pose is the one the
+tool hears from, so two open windows cannot swap accounts mid-sentence, and the model named is the
+window whose body the numbers describe. When no window answers within 0.3 s the answer says so,
+because a pose that reached no page looks exactly like one that did. A pose that came out as another
+one is then something the model can read.
 
 - **Each hand to a place** (placed by IK, so it fits any model): `chest`, `hips`, `belly`, `chin`,
   `cheek`, `mouth`, `head`, `hip`, `forward`, `up`, `wave`, `wide`, `temple`, `forehead`, `ear`,

@@ -1081,7 +1081,9 @@ function onEvent({ data }) {
     if (msg.nonce && !msg.release) {
       fetch('event', {
         method: 'POST',
-        body: JSON.stringify({ type: 'posed', nonce: msg.nonce, took: her.pose.took ?? {} }),
+        body: JSON.stringify({
+          type: 'posed', nonce: msg.nonce, model: her.name, took: her.pose.took ?? {},
+        }),
       }).catch(() => {}); // a page that cannot answer leaves the caller to time out and say so
     }
   } else if (msg.type === 'cover') {

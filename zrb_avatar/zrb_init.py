@@ -785,7 +785,7 @@ def describe_took(took: dict) -> str:
     if isinstance(gesture, str) and gesture:
         parts.append(f"gesture {gesture}")
     for name, value in took.items():
-        if name in ("gesture", "seconds", "amount", "placed"):
+        if name in ("gesture", "seconds", "amount", "placed", "model"):
             continue
         label = _spaced(name)
         axes = POSE_AXES.get(name)
@@ -805,6 +805,11 @@ def describe_took(took: dict) -> str:
     seconds = took.get("seconds")
     if isinstance(seconds, (int, float)):
         parts.append(f"for {seconds:g} s" if seconds else "until AvatarRest")
+    # Which window answered, when the page named itself: two windows can be open, and the caller
+    # asked one of them -- this says whose body the numbers are.
+    model = took.get("model")
+    if isinstance(model, str) and model:
+        parts.append(f"on {model}")
     return "; ".join(parts) or "the pose as given"
 
 

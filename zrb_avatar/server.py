@@ -1268,14 +1268,27 @@ def remember_posed(event: dict) -> bool:
     False when the event names no nonce: there would be nothing to look it up by, and a report
     nobody can find is not a report. The caller is not told either way -- it polls
     `posed_report` -- so this is the page's half only.
+
+    The first answer for a nonce stands. A pose goes to every open page, so two windows -- of
+    different models, on rigs of different sizes -- report the same nonce with different numbers;
+    the caller asked for one account of it, and the earliest is as good as the last and cannot be
+    overwritten by a page that answered a moment later. A repeated nonce from the same page is
+    ignored for the same reason.
     """
     nonce = event.get("nonce")
     if not isinstance(nonce, str) or not nonce:
         return False
     took = event.get("took")
+    model = event.get("model")
+    report = dict(took) if isinstance(took, dict) else {}
+    # The model is the page's, not the pose's, but it belongs in the account: two windows can be
+    # open, and the caller asked one of them whose body the numbers are.
+    if isinstance(model, str) and model:
+        report["model"] = model
     with _lock:
-        _posed.pop(nonce, None)  # a repeat keeps its position: the newest is the last
-        _posed[nonce] = took if isinstance(took, dict) else {}
+        if nonce in _posed:
+            return True  # answered already: the first account is the account
+        _posed[nonce] = report
         while len(_posed) > POSED_KEPT:
             _posed.pop(next(iter(_posed)), None)
     return True
