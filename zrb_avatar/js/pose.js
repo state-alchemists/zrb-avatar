@@ -272,6 +272,39 @@ function jointAngles(p, hasBone = () => true, v0 = 1) {
   return out;
 }
 
+// The pose as the page will actually apply it: every number held within its range, by the same
+// clamps `jointAngles` uses below, so what the report says and what moves her cannot disagree. A
+// report of the values that were asked for would be the one thing worth reporting least -- the
+// number the page quietly did not use.
+function clampedPose(p) {
+  const one = (value, range) => (value == null || value === '' ? value : clamp(value, range));
+  const list = (value, ranges) =>
+    Array.isArray(value) && value.every(Number.isFinite)
+      ? value.map((v, i) => (ranges[i] ? clamp(v, ranges[i]) : v))
+      : value;
+  const out = {};
+  for (const side of ['left', 'right']) {
+    out[`${side}Arm`] = list(p[`${side}Arm`], [RANGE.armRaise, RANGE.armForward]);
+    out[`${side}Wrist`] = list(p[`${side}Wrist`], [RANGE.wristBend, RANGE.wristTwist]);
+    out[`${side}Leg`] = list(p[`${side}Leg`], [RANGE.legForward, RANGE.legOut]);
+    out[`${side}Elbow`] = one(p[`${side}Elbow`], RANGE.elbow);
+    out[`${side}Shoulder`] = one(p[`${side}Shoulder`], RANGE.shrug);
+    out[`${side}Knee`] = one(p[`${side}Knee`], RANGE.knee);
+    out[`${side}Ankle`] = one(p[`${side}Ankle`], RANGE.ankle);
+    out[`${side}Toe`] = one(p[`${side}Toe`], RANGE.toe);
+    const fingers = p[`${side}Fingers`];
+    out[`${side}Fingers`] = Array.isArray(fingers) && fingers.length === 5 && fingers.every(Number.isFinite)
+      ? fingers.map(c => clamp(c, [0, 1])) // a curl, 0 open to 1 closed
+      : fingers;
+  }
+  out.spine = list(p.spine, [RANGE.spineBend, RANGE.spineTurn, RANGE.spineSide]);
+  out.chest = list(p.chest, [RANGE.spineBend, RANGE.spineTurn, RANGE.spineSide]);
+  out.neck = list(p.neck, [RANGE.nod, RANGE.turn, RANGE.tilt]);
+  out.head = Array.isArray(p.head) ? list(p.head, [RANGE.nod, RANGE.turn, RANGE.tilt]) : p.head;
+  for (const key of ['leftHand', 'rightHand', 'leftPalm', 'rightPalm', 'body']) out[key] = p[key];
+  return out;
+}
+
 // How strongly a pose turns her away from the camera, so expression.js can relax eye contact
 // instead of making her eyes strain sideways while bowing or looking away.
 function lookFactorOf(p, wanted) {
@@ -382,6 +415,18 @@ export function createPose(vrm) {
   // Layers: oldest to newest. Switching from pose A to pose B lets A spring down while B springs
   // up at the same frequency, so the transition blends directly from A into B with no 1-frame snap.
   let layers = [], t = 0;
+  // What the last `set` actually took: the fields as the page read them, after a gesture was
+  // expanded and every value was held within its range. `main.js` sends it back under the nonce the
+  // caller used, so a pose that came out as a different one is something the model can read, not
+  // only something the eye has to catch.
+  let took = null;
+  const TOOK_KEYS = [
+    'leftHand', 'rightHand', 'leftPalm', 'rightPalm', 'head', 'body',
+    'leftArm', 'rightArm', 'leftElbow', 'rightElbow', 'leftShoulder', 'rightShoulder',
+    'leftWrist', 'rightWrist', 'spine', 'chest', 'neck',
+    'leftLeg', 'rightLeg', 'leftKnee', 'rightKnee', 'leftAnkle', 'rightAnkle',
+    'leftToe', 'rightToe', 'leftFingers', 'rightFingers',
+  ];
   const saved = [], seen = new Set(), q = new THREE.Quaternion(), r = new THREE.Quaternion(), e = new THREE.Euler();
   const S = new THREE.Vector3(), T = new THREE.Vector3(), P = new THREE.Vector3(), E = new THREE.Vector3(), v = new THREE.Vector3();
   const X1 = new THREE.Vector3(), Y1 = new THREE.Vector3(), Z1 = new THREE.Vector3();
@@ -666,6 +711,9 @@ export function createPose(vrm) {
       }
       return { look, closeEyes };
     },
+    // What `set` last took, for the report a caller waits for (`main.js` sends it back under its
+    // nonce). Null until the first pose: a page that has not been posed has nothing to report.
+    get took() { return took; },
     // Places, gestures and presets by name (gesture, leftHand, rightHand, leftPalm, rightPalm,
     // head, body), joint angles (see jointAngles), seconds; whatever is not named stays the clip's.
     set(raw) {
@@ -704,6 +752,21 @@ export function createPose(vrm) {
       layers = [...outgoing, {
         wanted, angles, start: t, until, w: 0, v: 0, gain, look, closeEyes: !!preset?.closeEyes, safe: {},
       }];
+      // What this pose took, in the caller's own vocabulary -- and a gesture's expansion with it,
+      // which is the part a caller cannot otherwise see. Only the fields it named: an empty string
+      // means "the clip keeps that", and saying so would read as an instruction to move it. The
+      // numbers are the page's, not the caller's: held within their ranges here, so a joint asked
+      // for at 100 is reported at the 60 that moved her.
+      const tookFrom = clampedPose(p);
+      took = {
+        gesture: p.gesture ?? null,
+        ...Object.fromEntries(TOOK_KEYS
+          .filter(key => p[key] !== '' && p[key] != null)
+          .map(key => [key, tookFrom[key]])),
+        placed: targets ? Object.keys(targets) : [],
+        seconds: hold ? 0 : Math.round((until - t) * 10) / 10,
+        amount: gain,
+      };
     },
     // Let go: eases out from wherever it was, and the clip has her body again.
     release() { for (const l of layers) l.until = 0; },
