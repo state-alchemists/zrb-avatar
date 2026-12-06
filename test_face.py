@@ -3554,6 +3554,13 @@ try:
     fresh = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     fresh.request("GET", "/audio/out?page=pitch")
     fresh_response = fresh.getresponse()
+    assert fresh_response.status == 200, (
+        "the page that had her voice was refused its own stream: "
+        f"{fresh_response.status} {fresh_response.reason}; "
+        f"page here={server._is_page_here('pitch')}, "
+        f"pages={list(server._page_ids.values())}, "
+        f"owner={server.audio.outbound_owner()!r}"
+    )
     assert dict(fresh_response.getheaders())["X-Sample-Rate"] == "22050"
     assert fresh_response.read(len(SAID)) == SAID
     fresh.close()
