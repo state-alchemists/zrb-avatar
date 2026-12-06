@@ -566,21 +566,24 @@ export function createAudio({ onState, page = '' } = {}) {
     changed();
   }
 
-  // The `speaker` event names the page that holds her voice, or nobody (an empty id). A page that is
-  // not the one named stops its ears and does not ask again: its row says "voice elsewhere" rather
-  // than "voice off", because no hand turned it off. The page named does nothing -- it is already the
-  // one hearing her -- and a page whose ears were never on learns where her voice went.
+  // The `speaker` event names the page that holds her voice, or nobody (an empty id). It is a label
+  // for a page that is not hearing her -- where her voice went, or that it is nobody's again -- and
+  // it never touches a stream that is running. A page that is reading her needs no telling: her
+  // stream ends when her voice moves, and the 409 it is answered when it asks again is what stops it.
+  // Acting here instead would race the page's own press: a claim still on its way arrives after the
+  // event that ran ahead of it, and the release this page sent on the strength of that event would
+  // take her from the page whose claim did land (review of #54).
   function speakerIs(owner) {
+    if (hearing) return; // its own stream's answer stops it, and says why
     if (!owner) {
       if (!elsewhere) return;
       elsewhere = false;
       changed();
       return;
     }
-    if (owner === page) return;
+    if (owner === page) return; // her voice is this page's already: nothing to say about it
     elsewhere = true;
-    if (hearing) stopEars();
-    else changed();
+    changed();
   }
 
   // The graph a browser will not resume is made again with the switch untouched: her voice is still

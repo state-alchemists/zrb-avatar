@@ -1348,11 +1348,12 @@ def _tell_pages_voice() -> None:
 def _tell_pages_speaker() -> None:
     """Tell every page whose her voice is, when that has changed.
 
-    One page has her at a time (`audio.claim_outbound`), and the page that lost her has to be told:
-    what a page does when its own stream ends is ask again, and a page left to find that out for
-    itself would take her voice straight back from the page whose button was just pressed. Sent when
-    it changes and when it is let go (`page` empty), so a page's row says where she went instead of
-    reading as a mute nobody chose.
+    One page has her at a time (`audio.claim_outbound`). A page that is reading her needs no telling:
+    its own stream ends when her voice moves, and the 409 it is answered when it asks again is what
+    stops it -- asking is not taking. This is what the rest of the pages are told, so a page whose own
+    voice is off reads `voice elsewhere` rather than `voice off`, and a page that joins mid-way knows
+    where she is instead of assuming nobody has her. Sent when it changes and when she is let go
+    (`page` empty).
     """
     with _lock:
         owner = audio.outbound_owner()

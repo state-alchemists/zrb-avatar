@@ -3804,11 +3804,12 @@ assert "presses = sent.catch" in audio_js, (
     "the press and the release can arrive out of order, which leaves her voice with a silent page"
 )
 telling = audio_js[audio_js.index("function speakerIs("):audio_js.index("function rebuildEars(")]
-assert "stopEars()" in telling and "pump(" not in telling and "startEars(" not in telling, (
-    "a page told her voice is another page's asks for it again, which takes it straight back"
+assert "stopEars()" not in telling and "startEars(" not in telling and "pump(" not in telling, (
+    "a page told where her voice went touches its own stream, which is the stream's own business"
 )
-assert "if (hearing) stopEars();" in telling and "else changed();" in telling, (
-    "a page whose own voice is off never learns that her voice went to another page"
+assert "if (hearing) return;" in telling, (
+    "a page reading her acts on another page's press instead of waiting for its own stream's answer, "
+    "and a claim still on its way would then be undone by the release it sent"
 )
 assert "page: pageId," in page, (
     "the page's audio is never told the page's own name, so the out stream cannot be its own"

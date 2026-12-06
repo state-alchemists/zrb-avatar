@@ -723,9 +723,13 @@ push-to-talk — and a reader that has just gone is noticed at the next silence 
 can be up to fifteen seconds late turning off.
 
 Whose her voice is reaches every open page too: `{"type": "speaker", "page": "<id>"}`, sent when it
-changes and with an empty `page` when it is let go, and in the replay a page that connects gets. That
-event is information, not authority: what stops a displaced page from asking again is the `409` on
-its stream. A page named by it does nothing — it is already the one hearing her.
+changes and with an empty `page` when it is let go, and in the replay a page that connects gets. It is
+information, not authority: a page that is reading her ignores it, because her stream ends when her
+voice moves, and the `409` it is answered when it asks again is what stops it. A page acting on the
+event instead would race its own press — a claim still on its way arrives after the news that ran
+ahead of it, and the release sent on the strength of that news would take her from the page whose
+claim did land. What the event is for is every page that is not hearing her: its row says
+`voice elsewhere` rather than `voice off`.
 
 A capture that names no device is this machine's camera even so — the presence photo at
 `zrb_init.py:504` is taken that way — and only a named one is asked of the page, as in
