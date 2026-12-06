@@ -91,6 +91,11 @@ class CameraRegistry:
         with self._lock:
             self._cameras.pop(page, None)
 
+    def clear(self) -> None:
+        """Forget every page's cameras."""
+        with self._lock:
+            self._cameras.clear()
+
 
 def last_refusal(waiting: dict) -> str:
     """The most recent refusal sentence reported by a page for a frame request."""

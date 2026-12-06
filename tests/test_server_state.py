@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 from tests.conftest import next_event
 from zrb_avatar import music, server
+from zrb_avatar.face import state
 
 
 def test_music_state_manual_override_and_watchers(live_server) -> None:
@@ -75,7 +76,7 @@ def test_model_persistence_and_replay(live_server) -> None:
     (live_server.tmp_path / "models" / "other.vrm").write_bytes(b"other")
     assert live_server.post("/event", '{"type":"model","value":"other"}')[0] == 204
     assert live_server.post("/event", '{"type":"model","value":"missing"}')[0] == 400
-    assert server.MODEL_FILE.read_text(encoding="utf-8") == "other"
+    assert state.MODEL_FILE.read_text(encoding="utf-8") == "other"
 
     # A connecting page without ?model= receives the remembered model in replay.
     conn, stream = live_server.open_events()
@@ -89,7 +90,7 @@ def test_autonomy_persistence_timed_override_and_reflex(live_server) -> None:
     assert server.autonomy_state() == server.AUTONOMY_DEFAULTS
     assert live_server.post("/event", '{"type":"autonomy","value":{"dance":true}}')[0] == 204
     assert server.agreed("dance") is True
-    saved = json.loads(server.AUTONOMY_FILE.read_text(encoding="utf-8"))
+    saved = json.loads(state.AUTONOMY_FILE.read_text(encoding="utf-8"))
     assert saved == {"dance": True}  # only non-defaults persisted
 
     # Temporary override does not touch disk and expires automatically.
@@ -97,7 +98,7 @@ def test_autonomy_persistence_timed_override_and_reflex(live_server) -> None:
         "/event", '{"type":"autonomy","value":{"cover":false},"seconds":0.1}'
     )[0] == 204
     assert server.agreed("cover") is False
-    assert "cover" not in json.loads(server.AUTONOMY_FILE.read_text(encoding="utf-8"))
+    assert "cover" not in json.loads(state.AUTONOMY_FILE.read_text(encoding="utf-8"))
     time.sleep(0.15)
     assert server.agreed("cover") is True
 
@@ -106,7 +107,7 @@ def test_autonomy_persistence_timed_override_and_reflex(live_server) -> None:
     assert live_server.post("/event", '{"type":"autonomy","value":{"dance":"yes"}}')[0] == 400
 
     # Reflex covers on shy look, ignores replay views, and drops when cover consent withdrawn.
-    server.REFLEX = True
+    state.REFLEX = True
     conn, stream = live_server.open_events()
     try:
         _ = next_event(stream)  # autonomy replay (dance=True)
@@ -140,8 +141,8 @@ def test_autonomy_persistence_timed_override_and_reflex(live_server) -> None:
 
 def test_held_pose_and_posed_receipt_storage(live_server) -> None:
     page_queue: queue.Queue = queue.Queue()
-    with server._lock:
-        server._clients.add(page_queue)
+    with state.lock:
+        state.clients.add(page_queue)
     try:
         assert live_server.post(
             "/event",
@@ -149,8 +150,8 @@ def test_held_pose_and_posed_receipt_storage(live_server) -> None:
         )[0] == 204
         assert page_queue.empty()
     finally:
-        with server._lock:
-            server._clients.discard(page_queue)
+        with state.lock:
+            state.clients.discard(page_queue)
 
     status, body, _ = live_server.get("/posed?nonce=n-pose")
     assert status == 200 and json.loads(body) == {"gesture": "wave", "model": "mine"}
@@ -201,20 +202,20 @@ def test_transcript_draft_replacement_replay_and_cap(live_server) -> None:
         try:
             assert next_event(late_stream) == {
                 "type": "history",
-                "messages": list(server._transcript),
+                "messages": list(state.transcript),
             }
         finally:
             late_conn.close()
     finally:
         conn.close()
 
-    saved_cap = server.TRANSCRIPT_MESSAGES
-    server.TRANSCRIPT_MESSAGES = 2
+    saved_cap = state.TRANSCRIPT_MESSAGES
+    state.TRANSCRIPT_MESSAGES = 2
     try:
         assert live_server.post("/event", '{"type":"message","role":"user","text":"third"}')[0] == 204
-        assert [t["text"] for t in server._transcript] == ["**hi**", "third"]
+        assert [t["text"] for t in state.transcript] == ["**hi**", "third"]
     finally:
-        server.TRANSCRIPT_MESSAGES = saved_cap
+        state.TRANSCRIPT_MESSAGES = saved_cap
 
 
 def test_choice_rpc_replay_ordering_and_lock_invariants(live_server) -> None:
@@ -269,8 +270,8 @@ def test_choice_rpc_replay_ordering_and_lock_invariants(live_server) -> None:
     finally:
         conn.close()
 
-    # Lock-ordering AST guard: choice writes and SSE broadcasts happen under the same `_lock`.
-    tree = ast.parse((server.HERE / "server.py").read_text(encoding="utf-8"))
+    # Lock-ordering AST guard: choice writes and SSE broadcasts share `state.lock`.
+    tree = ast.parse((server.HERE / "face" / "events.py").read_text(encoding="utf-8"))
 
     def under_lock(fn_name: str) -> str:
         for node in ast.walk(tree):
@@ -278,16 +279,16 @@ def test_choice_rpc_replay_ordering_and_lock_invariants(live_server) -> None:
                 for inner in ast.walk(node):
                     if (
                         isinstance(inner, ast.With)
-                        and ast.unparse(inner.items[0].context_expr) == "_lock"
+                        and ast.unparse(inner.items[0].context_expr) == "state.lock"
                     ):
                         return ast.unparse(inner)
         return ""
 
-    assert "_choice = asked" in under_lock("ask_choice")
-    assert "_send_all(json.dumps(asked" in under_lock("ask_choice")
-    assert "_choice = " in under_lock("answer_choice")
+    assert "state.choice = asked" in under_lock("ask_choice")
+    assert "bus.send_all(json.dumps(asked" in under_lock("ask_choice")
+    assert "state.choice = " in under_lock("answer_choice")
     assert "_tell_pages_choice_over(key)" in under_lock("answer_choice")
-    assert "_choice = " in under_lock("close_choice")
+    assert "state.choice = " in under_lock("close_choice")
     assert "_tell_pages_choice_over(ended" in under_lock("close_choice")
 
 

@@ -1,0 +1,61 @@
+"""Every value a page can change, and the lock that guards it.
+
+Lock ordering (left is always taken before right):
+
+    music_lock, autonomy_lock, model_lock -> lock -> choice_lock
+
+`view_lock` is independent and is released before it takes `lock`. The paths and
+the token live here because tests and deployments override them at runtime.
+"""
+
+from __future__ import annotations
+
+import queue
+import threading
+
+from zrb_avatar import cameras, config
+from zrb_avatar.face.policy import AUTONOMY_DEFAULTS
+
+# Overridable at runtime: tests point them into a temporary folder, and a
+# deployment may change the token while the process runs.
+MODEL_DIRS = config.MODEL_DIRS
+MODEL_FILE = config.MODEL_FILE
+ANIM_HOME = config.ANIM_HOME
+ANIM_DIRS = config.ANIM_DIRS
+TEMPLATE_FILE = config.TEMPLATE_FILE
+AUTONOMY_FILE = config.AUTONOMY_FILE
+TRANSCRIPT_MESSAGES = config.TRANSCRIPT_MESSAGES
+TOKEN = config.TOKEN
+REFLEX = config.REFLEX
+
+clients: set[queue.Queue] = set()
+lock = threading.Lock()
+music_lock = threading.Lock()
+autonomy_lock = threading.Lock()
+model_lock = threading.Lock()
+view_lock = threading.Lock()
+choice_lock = threading.Lock()
+
+music: dict = {"type": "music", "value": False}
+system: dict = {"playing": False}
+music_choice: bool | None = None
+
+model: dict = {"type": "model", "value": None}
+showing: dict[queue.Queue, str] = {}
+page_ids: dict[queue.Queue, str] = {}
+
+view: dict = {"n": 0}
+pose: dict = {}
+posed: dict[str, dict] = {}
+
+autonomy: dict = dict(AUTONOMY_DEFAULTS)
+autonomy_for: dict[str, tuple[bool, float]] = {}
+
+snapshots: dict[str, dict] = {}
+frames: dict[str, dict] = {}
+camera_registry = cameras.CameraRegistry()
+
+voice: dict = {"remote": False, "name": "", "said": None}
+speaker: dict = {"said": None}
+transcript: list[dict] = []
+choice: dict | None = None
