@@ -318,14 +318,16 @@ let her = null; // the model on screen and everything bound to it, see show()
 // happened to arrive last, and `run` says a reloaded page outranks everything the last one said.
 const viewRun = Math.random().toString(36).slice(2);
 let viewSeq = 0;
-// This page's own name, which is the run above: a reload is a new page with a new run, and the
-// server keeps each page's camera names by it, so a photo is asked of the page that has the camera
-// rather than of every page in the room.
-const pageId = viewRun;
-// The secret this page's event stream was opened with, sent back on every claim and every ask for her
-// voice. It is minted by the server and arrives on this page's own stream (`page-key`), because the id
-// above is a name this page chose and nothing says a request carrying it came from this page.
-let pageKey = '';
+// This page's own name, and the only one it has: a reload is a new page with a new name, and the
+// server keeps each page's camera names and her voice under it -- so a photo is asked of the page
+// that has the camera rather than of every page in the room, and her voice is kept for the page whose
+// button was pressed. The name is 128 random bits, minted here and never shown: a page's stream, its
+// claim for her voice and its ask for her voice all carry this one value, so there is no second
+// secret to keep in step with it (a key the release path forgot was how #53's last finding happened).
+const pageId = Array.from(
+  crypto.getRandomValues(new Uint8Array(16)),
+  byte => byte.toString(16).padStart(2, '0'),
+).join('');
 // What the window shows, for zrb (ZRB_AVATAR_TALK_FIRST=view) and for the server's memory of it.
 // Sent without awaiting the last one, so each carries its own number: the server drops one that
 // arrives after a newer. `extra` is what the event says besides the view — `{ replay: true }` for the
@@ -381,9 +383,6 @@ let reach = { remote: false, listening: false, name: '' };
 let ownAudio = { mic: false, starting: false, ears: false, blocked: false, error: '' };
 const audio = createAudio({
   page: pageId, // the name this page gives the server, so her voice is kept for this page alone
-  // The secret that says the name is this page's: minted by the server, delivered on this page's own
-  // stream, and sent back on every claim and every ask for her voice.
-  keyFor: () => pageKey,
   // Said on the status line, where a model that will not load says its piece: a microphone the
   // browser refused has to look like a refusal, not like a switch that does nothing.
   onState: now => {
@@ -1033,11 +1032,7 @@ function answerChoice(id, choice) {
 
 function onEvent({ data }) {
   const msg = JSON.parse(data);
-  if (msg.type === 'page-key') {
-    // This page's own secret, minted when its stream opened and delivered nowhere else: the id above is
-    // a name it chose, and this is what says a claim carrying it came from this page.
-    pageKey = typeof msg.key === 'string' ? msg.key : '';
-  } else if (msg.type === 'state') {
+  if (msg.type === 'state') {
     if (msg.value === 'thinking' && state !== 'tool') her.expression.hush(); // new prompt cuts speech
     setState(msg.value);
     // A client too old to send {"type":"status"} would leave its last line up for ever. A turn
@@ -1146,17 +1141,12 @@ function onEvent({ data }) {
 // The server's events, telling it which model we show (so a new model reconnects). Losing it
 // means face.py restarted: reload to pick up new models, animations and code.
 //
-// The reconnect is this page's own rather than the `EventSource`'s: the id above is a name this page
-// chose, and the server will not let a second stream take a name a live stream already holds unless
-// it presents that stream's key (`_join_page`). This page holds its key in memory, so it can present
-// it -- but only if the retry is built after the key has arrived, which the `EventSource`'s own
-// automatic retry of the same URL is not.
+// The reconnect is this page's own rather than the `EventSource`'s: the id above is this page's own
+// token, so the retry needs nothing it does not already hold, and the one second is this page's.
 let eventsLost = false;
 function connect(name) {
   events?.close();
-  const page = encodeURIComponent(pageId);
-  const key = pageKey ? `&key=${encodeURIComponent(pageKey)}` : '';
-  const mine = new EventSource(`events?model=${encodeURIComponent(name)}&page=${page}${key}`);
+  const mine = new EventSource(`events?model=${encodeURIComponent(name)}&page=${encodeURIComponent(pageId)}`);
   events = mine;
   mine.onmessage = onEvent;
   mine.onerror = () => {

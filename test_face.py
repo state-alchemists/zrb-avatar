@@ -1304,39 +1304,15 @@ JPEG = b"\xff\xd8\xff\xe0a phone's photo, near enough"
 saved_frame_seconds = server.FRAME_SECONDS
 server.FRAME_SECONDS = 2.0
 
-_page_keys: dict[str, str] = {}
-
-
-def page_key(name: str) -> str:
-    """The secret *name*'s event stream was opened with.
-
-    The id a page sends is a name it chose, so the server also mints a key for that page's stream and
-    asks for it on `/voice` and `/audio/out`: being here is not the same as being that page (review of
-    #53). A page reads it from the first event on its stream; a test reads it from the header, which
-    carries the same value. It is defined up here because the camera tests below open a page's stream
-    more than once, the way a reconnecting page does.
-    """
-    return _page_keys.get(name, "")
-
-
 def open_stream(name: str) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse]:
-    """Open *name*'s event stream, presenting the key its earlier stream was opened with.
+    """Open *name*'s event stream.
 
-    A page that reconnects rejoins the id it already has by presenting that key: the server does not
-    let a second stream take a name a live one holds without it, or the key would prove nothing
-    (review of #53). A test that opens the same page twice is doing what a reconnect does.
+    The id is the page's own token, so there is nothing else to present -- not on the first stream
+    and not on a reconnect, which is what a test that opens the same page twice is doing.
     """
-    path = f"/events?page={name}"
-    if page_key(name):
-        path += f"&key={page_key(name)}"
     holding = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-    holding.request("GET", path)
-    response = holding.getresponse()
-    key = response.getheader("X-Page-Key") or ""
-    if key:
-        _page_keys[name] = key  # a stream that had to be minted afresh says so here
-    return holding, response
-
+    holding.request("GET", f"/events?page={name}")
+    return holding, holding.getresponse()
 
 
 def photographer(answer, wait=0.0, name=''):
@@ -3378,7 +3354,7 @@ def claim_voice(name: str, on: bool = True) -> int:
         "POST",
         "/voice",
         body=json.dumps({"page": name, "on": on}),
-        headers={"Content-Type": "application/json", "X-Page-Key": page_key(name)},
+        headers={"Content-Type": "application/json"},
     )
     status = connection.getresponse().status
     connection.close()
@@ -3400,17 +3376,17 @@ def event_of(events, kind: str) -> dict:
     raise AssertionError(f"no {kind} event in fifty lines")
 
 
-def listen_once(path: str, size: int, send, key: str = "") -> tuple[dict, bytes]:
+def listen_once(path: str, size: int, send) -> tuple[dict, bytes]:
     """Attach a reader, put audio through it, and read *size* bytes.
 
     The live order in both directions: a page opens its stream and is reading before anything is
     said, and zrb is reading the microphone while the page talks. Attaching first is also what makes
     this reader the one of its direction — a reader that has gone is replaced by the next, rather
-    than left holding the audio that arrives. *key* is the secret the page's event stream was opened
-    with, sent as the page sends it: a stream is served to the page that opened it and no other.
+    than left holding the audio that arrives. The path says whose it is, and the page's token in it
+    is the whole of what the server asks for.
     """
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-    connection.request("GET", path, headers={"X-Page-Key": key} if key else {})
+    connection.request("GET", path)
     response = connection.getresponse()
     time.sleep(0.15)  # registered as the reader, before there is anything to read
     send()
@@ -3602,7 +3578,6 @@ try:
         "/audio/out?page=voice",
         len(SAID),
         lambda: post_audio("/say", SAID, {"X-Sample-Rate": "24000"}),
-        key=page_key("voice"),
     )
 finally:
     voice_page.close()
@@ -3617,7 +3592,7 @@ try:
     pitch = hold_page("pitch")
     assert claim_voice("pitch") == 204
     old = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-    old.request("GET", "/audio/out?page=pitch", headers={"X-Page-Key": page_key("pitch")})
+    old.request("GET", "/audio/out?page=pitch")
     old_response = old.getresponse()
     time.sleep(0.15)
     assert post_audio("/say", SAID, {"X-Sample-Rate": "22050"}) == 204
@@ -3627,7 +3602,7 @@ try:
     assert ended.strip(b"\x00") == b"" and len(ended) % 960 == 0  # 20 ms at 24 kHz
     old.close()
     fresh = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-    fresh.request("GET", "/audio/out?page=pitch", headers={"X-Page-Key": page_key("pitch")})
+    fresh.request("GET", "/audio/out?page=pitch")
     fresh_response = fresh.getresponse()
     assert fresh_response.status == 200, (
         "the page that had her voice was refused its own stream: "
@@ -3764,7 +3739,7 @@ assert event_of(laptop_told, "speaker")["page"] == "laptop", (
     "the page that pressed for her voice was not told it has her"
 )
 laptop = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-laptop.request("GET", "/audio/out?page=laptop", headers={"X-Page-Key": page_key("laptop")})
+laptop.request("GET", "/audio/out?page=laptop")
 laptop_response = laptop.getresponse()
 assert laptop_response.status == 200, "the page that pressed for her voice was served nothing"
 phone_events, phone_told = open_page("phone")
@@ -3775,7 +3750,7 @@ assert event_of(phone_told, "speaker")["page"] == "laptop", (
 )
 assert claim_voice("phone") == 204
 phone = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-phone.request("GET", "/audio/out?page=phone", headers={"X-Page-Key": page_key("phone")})
+phone.request("GET", "/audio/out?page=phone")
 phone_response = phone.getresponse()
 assert event_of(laptop_told, "speaker")["page"] == "phone", (
     "the page that lost her voice was not told, so it would ask again and take it back"
@@ -3800,7 +3775,7 @@ assert event_of(quiet_told, "speaker")["page"] == "phone", (
     "a page that opens while another has her voice is not told, so its row reads as a choice"
 )
 quiet = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-quiet.request("GET", "/audio/out?page=quiet", headers={"X-Page-Key": page_key("quiet")})
+quiet.request("GET", "/audio/out?page=quiet")
 quiet_response = quiet.getresponse()
 assert quiet_response.status == 409, (
     "a page that never pressed for her voice was served it, so a reload would claim her"
@@ -3820,7 +3795,7 @@ phone_events.close()
 leaver_events, leaver_told = open_page("leaver")
 assert claim_voice("leaver") == 204
 leaver = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-leaver.request("GET", "/audio/out?page=leaver", headers={"X-Page-Key": page_key("leaver")})
+leaver.request("GET", "/audio/out?page=leaver")
 leaver.getresponse()
 assert event_of(leaver_told, "speaker")["page"] == "leaver"
 assert claim_voice("leaver", on=False) == 204  # the page turns her voice off
@@ -3843,46 +3818,24 @@ stranger.close()
 assert claim_voice("nobody") == 503, "an id with no page behind it could press for her voice"
 assert server.audio.outbound_owner() == held_by, "a refused page took her voice from the page that has it"
 
-# An id is a name the page chose, so it cannot also be the proof that a request comes from that page:
-# the key its own event stream was opened with is what says so. A caller who learned the id and not the
-# key is refused the press and the stream alike, and takes her voice from nobody (review of #53).
-keyed = hold_page("keyed")
-assert page_key("keyed"), "a page's event stream was opened without handing it a key"
-borrowed = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-borrowed.request(
-    "POST",
-    "/voice",
-    body=json.dumps({"page": "keyed"}),
-    headers={"Content-Type": "application/json"},
-)
-assert borrowed.getresponse().status == 403, "a borrowed id could press for her voice"
-borrowed.close()
-borrowed = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-borrowed.request("GET", "/audio/out?page=keyed", headers={"X-Page-Key": "not-the-key"})
-assert borrowed.getresponse().status == 403, "a borrowed id could be served her voice"
-borrowed.close()
-assert server.audio.outbound_owner() == held_by, "a borrowed id took her voice from the page that has it"
-assert claim_voice("keyed") == 204, "the page that opened the stream was refused its own press"
-claim_voice("keyed", on=False)  # and lets it go again, as this file's next block assumes
-keyed.close()
-
-# And a name is one page's at a time: a caller who knows an id cannot register a second stream under
-# it and be handed a key of its own, which would make the key mean nothing (review of #53). The page
-# that owns the id rejoins by presenting the key it already holds -- that is a reconnect.
+# An id is one page's own token, so a second stream under it is that page asking again -- a network's
+# moment, a woken screen -- and the newest stream is the one the id names from then on. The older one
+# is dropped rather than left feeding beside it, which is how two streams came to answer for a single
+# page (review of #53's duplicate-id finding). And asking again keeps her voice: a stream that ends is
+# not a hand letting go.
 taken = hold_page("taken")
-stolen = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-stolen.request("GET", "/events?page=taken")
-assert stolen.getresponse().status == 403, "a second stream took an id a live stream already held"
-stolen.close()
-rejoined = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-rejoined.request("GET", f"/events?page=taken&key={page_key('taken')}")
-rejoined_response = rejoined.getresponse()
-assert rejoined_response.status == 200, "the page that owns an id could not rejoin its own stream"
-assert rejoined_response.getheader("X-Page-Key") == page_key("taken"), (
-    "a page that rejoined its own stream was handed a different key"
-)
+assert claim_voice("taken") == 204, "a page that pressed for her voice was refused"
+again, again_events = open_page("taken")
+assert again_events.status == 200, "the page that owns an id could not rejoin its own stream"
+with server._lock:
+    holders = [client for client, named in server._page_ids.items() if named == "taken"]
+assert len(holders) == 1, "an id was held by two streams at once"
+assert server.audio.outbound_owner() == "taken", "a page asking again for its stream lost her voice"
+assert claim_voice("taken", on=False) == 204, "the page that pressed her voice off was refused"
+assert server.audio.outbound_owner() is None, "a page that pressed her voice off still holds it"
+again.close()
 taken.close()
-rejoined.close()
+
 
 # What a page had not played belongs to the page that was listening when it was said: a stream that
 # ends hands its frames back for that page to pick up, and a page that lets her go drops them rather
@@ -3996,7 +3949,7 @@ try:
     stale_page = hold_page("stale")
     assert claim_voice("stale") == 204
     stale = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
-    stale.request("GET", "/audio/out?page=stale", headers={"X-Page-Key": page_key("stale")})
+    stale.request("GET", "/audio/out?page=stale")
     stale_response = stale.getresponse()
     time.sleep(0.15)  # the stream is the reader before anything is said
     started = time.monotonic()

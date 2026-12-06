@@ -185,11 +185,10 @@ async function contextAt(rate) {
 // `onState({mic, starting, ears, elsewhere, blocked, error})` on every change of either switch and on
 // every refusal, so a page can show what happened without asking; it may be left out. Callers hold
 // what they return: startMic and stopMic, startEars and stopEars, or both at once with stop(). `page`
-// is this page's name, the one it gives the server at /events?page=<id>: her voice is one page's at a
-// time there, so the out stream has to say whose it is, and a page with no name is a stream under the
-// empty one. `keyFor()` is the secret that name's stream was opened with: the name is a label this
-// page chose, so the server asks for the key before it hands her voice over or plays it.
-export function createAudio({ onState, page = '', keyFor = () => '' } = {}) {
+// is this page's own token, the one it gives the server at /events?page=<id>: her voice is one page's
+// at a time there, so the out stream and the press both say whose they are, and a page with no name is
+// a stream under the empty one.
+export function createAudio({ onState, page = '' } = {}) {
   let listening = false, hearing = false, elsewhere = false, error = '';
   // The release a page sends when it stops reading her (`stopEars`), kept so the next claim can wait
   // for it: a press-off and the press after it are two requests, and a release that landed after the
@@ -487,7 +486,7 @@ export function createAudio({ onState, page = '', keyFor = () => '' } = {}) {
       if (releasing) await releasing; // the press-off this press follows, before this page asks again
       const claim = await fetch('/voice', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Page-Key': keyFor() },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ page }),
         signal,
       });
@@ -499,7 +498,7 @@ export function createAudio({ onState, page = '', keyFor = () => '' } = {}) {
     }
     while (!signal.aborted) {
       try {
-        const res = await fetch(asking, { signal, cache: 'no-store', headers: { 'X-Page-Key': keyFor() } });
+        const res = await fetch(asking, { signal, cache: 'no-store' });
         if (res.status === 409) {
           // Hers is somewhere else, and the `speaker` event names the page: this one did not turn her
           // off, so it says "voice elsewhere" rather than reading as a mute somebody chose.
