@@ -322,6 +322,10 @@ let viewSeq = 0;
 // server keeps each page's camera names by it, so a photo is asked of the page that has the camera
 // rather than of every page in the room.
 const pageId = viewRun;
+// The secret this page's event stream was opened with, sent back on every claim and every ask for her
+// voice. It is minted by the server and arrives on this page's own stream (`page-key`), because the id
+// above is a name this page chose and nothing says a request carrying it came from this page.
+let pageKey = '';
 // What the window shows, for zrb (ZRB_AVATAR_TALK_FIRST=view) and for the server's memory of it.
 // Sent without awaiting the last one, so each carries its own number: the server drops one that
 // arrives after a newer. `extra` is what the event says besides the view — `{ replay: true }` for the
@@ -377,6 +381,9 @@ let reach = { remote: false, listening: false, name: '' };
 let ownAudio = { mic: false, starting: false, ears: false, blocked: false, error: '' };
 const audio = createAudio({
   page: pageId, // the name this page gives the server, so her voice is kept for this page alone
+  // The secret that says the name is this page's: minted by the server, delivered on this page's own
+  // stream, and sent back on every claim and every ask for her voice.
+  keyFor: () => pageKey,
   // Said on the status line, where a model that will not load says its piece: a microphone the
   // browser refused has to look like a refusal, not like a switch that does nothing.
   onState: now => {
@@ -1026,7 +1033,11 @@ function answerChoice(id, choice) {
 
 function onEvent({ data }) {
   const msg = JSON.parse(data);
-  if (msg.type === 'state') {
+  if (msg.type === 'page-key') {
+    // This page's own secret, minted when its stream opened and delivered nowhere else: the id above is
+    // a name it chose, and this is what says a claim carrying it came from this page.
+    pageKey = typeof msg.key === 'string' ? msg.key : '';
+  } else if (msg.type === 'state') {
     if (msg.value === 'thinking' && state !== 'tool') her.expression.hush(); // new prompt cuts speech
     setState(msg.value);
     // A client too old to send {"type":"status"} would leave its last line up for ever. A turn

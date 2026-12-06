@@ -337,6 +337,11 @@ _transcript: list[dict] = []
 # Which page each event stream is, by the id that page gave at /events?page=<id>. Held with the pages
 # themselves, because it is discarded with them.
 _page_ids: dict[queue.Queue, str] = {}
+# The secret each page's stream was opened with, by that stream's own client. The id a page sends is a
+# name it chose, so it cannot also be the proof that a request comes from that page: whoever learned an
+# id could otherwise claim her voice for it, or listen through it (review of #53). The key is minted
+# when the stream opens, given to that one client, and asked for again on /voice and /audio/out.
+_page_keys: dict[queue.Queue, str] = {}
 # The question a page is showing, and the answer it takes: one at a time, because zrb asks one at a
 # time and a second question replaces the first. Kept here rather than in the pages because it is one
 # question for the whole room -- a reload must come back to the panel that is up (`_replay`), and an
@@ -1149,6 +1154,25 @@ def _is_page_here(page: str) -> bool:
         return False
     with _lock:
         return page in _page_ids.values()
+
+
+def _key_matches(page: str, key: str) -> bool:
+    """Whether *key* is the secret the stream that named *page* was opened with.
+
+    Being here is not the same as being *that* page: an id is a name a page chose, and a name can be
+    repeated by anybody who learns it. The key is minted when the stream opens and sent only to that
+    one client, so a caller who knows an id still cannot press for her voice through it or listen to
+    what it is played (review of #53).
+    """
+    if not page or not key:
+        return False
+    with _lock:
+        return any(
+            _page_keys.get(client) == key
+            for client, named in _page_ids.items()
+            if named == page
+        )
+
 
 
 def _last_refusal(waiting: dict) -> str:
@@ -2374,6 +2398,12 @@ class Handler(BaseHTTPRequestHandler):
                 503,
                 _status_reason("a page holds an event stream before it can press for her voice"),
             )
+        if not _key_matches(page, self.headers.get("X-Page-Key", "")):
+            # An id is a name the page chose; the key is the proof that this is the page holding it.
+            return self.send_error(
+                403,
+                _status_reason("a claim carries the key its page's own stream was opened with"),
+            )
         if on:
             audio.claim_outbound(page)
         else:
@@ -2427,6 +2457,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(
                 503,
                 _status_reason("a page holds an event stream before it can hear her voice"),
+            )
+        if not _key_matches(page, self.headers.get("X-Page-Key", "")):
+            # And only the page that opened that stream may be served through it (review of #53).
+            return self.send_error(
+                403,
+                _status_reason("a stream carries the key its page's own event stream was opened with"),
             )
         stream = audio.start_reading_outbound(page)
         if stream is None:
@@ -2490,6 +2526,7 @@ class Handler(BaseHTTPRequestHandler):
         # can be asked of the page that named the camera rather than of every page in the room.
         page = query.get("page", [""])[0]
         chosen = None if shows else chosen_model()
+        key = ""  # this stream's secret, minted below and handed back with the headers and the first event
         # What it missed, and joining the pages that hear what comes next, are one step: a held pose
         # (or a release) arriving between them would be in neither, and a reload would stand her up
         # in the middle of a thought — or bring back a posture she had already let go of.
@@ -2497,6 +2534,11 @@ class Handler(BaseHTTPRequestHandler):
             _clients.add(client)
             if page:
                 _page_ids[client] = page
+                # Before the replay, because the page has to hold this key before it can press for
+                # her voice, and the replay is the first thing it reads.
+                key = secrets.token_urlsafe(18)
+                _page_keys[client] = key
+                client.put(json.dumps({"type": "page-key", "key": key}))
             if shows:
                 _showing[client] = shows
             _replay(client, chosen)
@@ -2512,6 +2554,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-cache")
+            if key:
+                # The same secret the first event carries, for a client that can read a header. A page
+                # cannot: an `EventSource` exposes no response headers, which is why it also arrives as
+                # an event. Either way it is handed to this one stream's reader and to nobody else.
+                self.send_header("X-Page-Key", key)
             self.end_headers()
             while True:
                 try:
@@ -2528,6 +2575,7 @@ class Handler(BaseHTTPRequestHandler):
                 _clients.discard(client)
                 _showing.pop(client, None)
                 page = _page_ids.pop(client, None)
+                _page_keys.pop(client, None)
                 # A stream that reconnects carries the same id, so a page is only gone when no
                 # stream of its own is still open.
                 gone = page is not None and page not in _page_ids.values()
