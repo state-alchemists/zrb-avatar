@@ -7,8 +7,7 @@ import io
 
 import pytest
 
-from zrb_avatar import auth
-from zrb_avatar.face import state
+from zrb_avatar import auth, server
 
 TOKEN = "correct-horse-battery-staple"
 
@@ -58,7 +57,7 @@ def test_refuse_insecure_bind() -> None:
 
 
 def test_live_server_token_guard_and_cookie_redirect(live_server) -> None:
-    state.TOKEN = TOKEN
+    server.TOKEN = TOKEN
     status, _, _ = live_server.get("/models")
     assert status == 401
 

@@ -37,14 +37,14 @@ def reset_server_state(tmp_path: Path) -> None:
     (user_anim / "actions").mkdir(exist_ok=True)
     (user_anim / "actions" / "wave.vrma").write_bytes(b"wave")
 
-    state.MODEL_DIRS = [models_dir]
-    state.ANIM_HOME = tmp_path / "anim-home"
-    state.TEMPLATE_FILE = state.ANIM_HOME / ".template.json"
-    state.ANIM_DIRS = [user_anim, server.HERE / "anim"]
-    state.AUTONOMY_FILE = tmp_path / "autonomy.json"
-    state.MODEL_FILE = tmp_path / "model"
-    state.TOKEN = ""
-    state.REFLEX = False
+    server.MODEL_DIRS = [models_dir]
+    server.ANIM_HOME = tmp_path / "anim-home"
+    server.TEMPLATE_FILE = server.ANIM_HOME / ".template.json"
+    server.ANIM_DIRS = [user_anim, server.HERE / "anim"]
+    server.AUTONOMY_FILE = tmp_path / "autonomy.json"
+    server.MODEL_FILE = tmp_path / "model"
+    server.TOKEN = ""
+    server.REFLEX = False
 
     with state.lock:
         state.clients.clear()

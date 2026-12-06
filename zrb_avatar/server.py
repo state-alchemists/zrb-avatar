@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import sys
 import threading
+import types
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -92,17 +93,6 @@ from zrb_avatar.face.settings import (
     watch_macos_music,
     watch_music,
 )
-from zrb_avatar.face.state import (
-    ANIM_DIRS,
-    ANIM_HOME,
-    AUTONOMY_FILE,
-    MODEL_DIRS,
-    MODEL_FILE,
-    REFLEX,
-    TEMPLATE_FILE,
-    TOKEN,
-    TRANSCRIPT_MESSAGES,
-)
 from zrb_avatar.http_utils import RANGE, asked_range
 from zrb_avatar.music import (
     MACOS_MEDIA_SCRIPT as _MACOS_MEDIA,
@@ -123,12 +113,25 @@ models = catalog.models
 playable = catalog.playable
 seed_anims = catalog.seed_anims
 
-__all__ = [
+# Settings callers have always overridden through `server.<name>`. They live in
+# `face.state` now, and `_ServerModule` below keeps both views one value.
+_STATE_NAMES = (
     "ANIM_DIRS",
     "ANIM_HOME",
+    "AUTONOMY_FILE",
+    "MODEL_DIRS",
+    "MODEL_FILE",
+    "REFLEX",
+    "TEMPLATE_FILE",
+    "TOKEN",
+    "TRANSCRIPT_MESSAGES",
+)
+_STATE_SET = frozenset(_STATE_NAMES)
+
+__all__ = [  # pyright: ignore[reportUnsupportedDunderAll]
+    *_STATE_NAMES,
     "AUTONOMY",
     "AUTONOMY_DEFAULTS",
-    "AUTONOMY_FILE",
     "COVER_ALL",
     "COVER_POOLS",
     "DEFAULT_PREFIX",
@@ -142,20 +145,14 @@ __all__ = [
     "MAX_EVENT_BYTES",
     "MAX_FRAME_BYTES",
     "MAX_SNAPSHOT_BYTES",
-    "MODEL_DIRS",
-    "MODEL_FILE",
     "NAME",
     "POOL",
     "POSED_KEPT",
     "PREFIX_VAR",
     "RANGE",
-    "REFLEX",
     "SHIPPED_ANIMS",
     "SNAPSHOT_INSIST_SECONDS",
     "SNAPSHOT_SECONDS",
-    "TEMPLATE_FILE",
-    "TOKEN",
-    "TRANSCRIPT_MESSAGES",
     "Handler",
     "_MACOS_MEDIA",
     "_WINDOWS_MEDIA",
@@ -235,6 +232,31 @@ def main() -> None:
         elif sys.platform == "darwin":
             threading.Thread(target=watch_macos_music, daemon=True).start()
     serve(host, port).serve_forever()
+
+
+class _ServerModule(types.ModuleType):
+    """Forward the overridable settings to `face.state`.
+
+    Callers set `server.TOKEN`, `server.MODEL_DIRS`, and friends; the modules in
+    `face/` read them from `state`. Forwarding both directions keeps one value.
+    """
+
+    def __getattr__(self, name: str):
+        if name in _STATE_SET:
+            return getattr(state, name)
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+    def __setattr__(self, name: str, value) -> None:
+        if name in _STATE_SET:
+            setattr(state, name, value)
+        else:
+            super().__setattr__(name, value)
+
+    def __dir__(self):
+        return sorted(set(super().__dir__()) | _STATE_SET)
+
+
+sys.modules[__name__].__class__ = _ServerModule
 
 
 if __name__ == "__main__":

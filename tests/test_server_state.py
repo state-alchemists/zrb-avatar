@@ -76,7 +76,7 @@ def test_model_persistence_and_replay(live_server) -> None:
     (live_server.tmp_path / "models" / "other.vrm").write_bytes(b"other")
     assert live_server.post("/event", '{"type":"model","value":"other"}')[0] == 204
     assert live_server.post("/event", '{"type":"model","value":"missing"}')[0] == 400
-    assert state.MODEL_FILE.read_text(encoding="utf-8") == "other"
+    assert server.MODEL_FILE.read_text(encoding="utf-8") == "other"
 
     # A connecting page without ?model= receives the remembered model in replay.
     conn, stream = live_server.open_events()
@@ -90,7 +90,7 @@ def test_autonomy_persistence_timed_override_and_reflex(live_server) -> None:
     assert server.autonomy_state() == server.AUTONOMY_DEFAULTS
     assert live_server.post("/event", '{"type":"autonomy","value":{"dance":true}}')[0] == 204
     assert server.agreed("dance") is True
-    saved = json.loads(state.AUTONOMY_FILE.read_text(encoding="utf-8"))
+    saved = json.loads(server.AUTONOMY_FILE.read_text(encoding="utf-8"))
     assert saved == {"dance": True}  # only non-defaults persisted
 
     # Temporary override does not touch disk and expires automatically.
@@ -98,7 +98,7 @@ def test_autonomy_persistence_timed_override_and_reflex(live_server) -> None:
         "/event", '{"type":"autonomy","value":{"cover":false},"seconds":0.1}'
     )[0] == 204
     assert server.agreed("cover") is False
-    assert "cover" not in json.loads(state.AUTONOMY_FILE.read_text(encoding="utf-8"))
+    assert "cover" not in json.loads(server.AUTONOMY_FILE.read_text(encoding="utf-8"))
     time.sleep(0.15)
     assert server.agreed("cover") is True
 
@@ -107,7 +107,7 @@ def test_autonomy_persistence_timed_override_and_reflex(live_server) -> None:
     assert live_server.post("/event", '{"type":"autonomy","value":{"dance":"yes"}}')[0] == 400
 
     # Reflex covers on shy look, ignores replay views, and drops when cover consent withdrawn.
-    state.REFLEX = True
+    server.REFLEX = True
     conn, stream = live_server.open_events()
     try:
         _ = next_event(stream)  # autonomy replay (dance=True)
@@ -209,13 +209,13 @@ def test_transcript_draft_replacement_replay_and_cap(live_server) -> None:
     finally:
         conn.close()
 
-    saved_cap = state.TRANSCRIPT_MESSAGES
-    state.TRANSCRIPT_MESSAGES = 2
+    saved_cap = server.TRANSCRIPT_MESSAGES
+    server.TRANSCRIPT_MESSAGES = 2
     try:
         assert live_server.post("/event", '{"type":"message","role":"user","text":"third"}')[0] == 204
         assert [t["text"] for t in state.transcript] == ["**hi**", "third"]
     finally:
-        state.TRANSCRIPT_MESSAGES = saved_cap
+        server.TRANSCRIPT_MESSAGES = saved_cap
 
 
 def test_choice_rpc_replay_ordering_and_lock_invariants(live_server) -> None:
