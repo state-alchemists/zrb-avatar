@@ -1305,11 +1305,7 @@ saved_frame_seconds = server.FRAME_SECONDS
 server.FRAME_SECONDS = 2.0
 
 def open_stream(name: str) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse]:
-    """Open *name*'s event stream.
-
-    The id is the page's own token, so there is nothing else to present -- not on the first stream
-    and not on a reconnect, which is what a test that opens the same page twice is doing.
-    """
+    """Open *name*'s event stream from its own token, with nothing else to present."""
     holding = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     holding.request("GET", f"/events?page={name}")
     return holding, holding.getresponse()
@@ -2440,11 +2436,8 @@ assert "Start-Sleep -Milliseconds 5000" in probe_script
 assert "__INTERVAL__" not in probe_script
 
 
-# A reading is cached between polls, a failed refresh leaves the last one standing, and three polls
-# without an answer means the probe cannot tell — not that the chair is empty. The clock here is the
-# test's, because waiting on a real one asks the runner to agree about thirty milliseconds: on a
-# loaded macos runner it did not, and the check failed at the "a failed refresh changes nothing" line
-# with the stall long enough to have passed three polls.
+# A failed refresh keeps the last reading, and three polls without an answer means the probe cannot
+# tell. The clock is the test's, so the rule is checked rather than the runner's thirty milliseconds.
 async def _a_reading_goes_stale_rather_than_false():
     asked, answers = [], [12.0, None, None, None]
     now = [1000.0]
@@ -2893,28 +2886,38 @@ _held_view = {
 }
 
 
+async def _until(condition, seconds: float = 10.0) -> bool:
+    """Wait until *condition* holds, at most *seconds*, and say whether it does."""
+    start = time.monotonic()
+    while not condition() and time.monotonic() - start < seconds:
+        await asyncio.sleep(0.05)
+    return condition()
+
+
 async def _the_view_the_server_holds_is_knowledge():
     saved_face, saved_companion = dict(face_zrb._face), dict(face_zrb._companion)
     saved_ask, saved_talk = face_zrb.ask, face_zrb.TALK_FIRST
+    saved_send = face_zrb.send
     answers = {"view": dict(_held_view)}
+    ticks: list[float] = []  # every tick sends the voice state: counted, that is a tick observed
     face_zrb._face.update({"view": {}, "view_at": None})
     face_zrb._companion.update({"busy": False, "last_view": 0.0})
     face_zrb.TALK_FIRST = {"view"}
     face_zrb.ask = lambda name, *_, **__: answers.get(name)
+    face_zrb.send = lambda *_, **__: ticks.append(time.monotonic())
     turns = asyncio.Queue()
     polling = asyncio.create_task(face_zrb.sense_poll(turns))
     try:
-        await asyncio.sleep(1.5)  # what the server holds at startup, then a tick saying the same
+        assert await _until(lambda: len(ticks) >= 2), "the sense loop never ticked"
         first = (dict(face_zrb._face["view"]), face_zrb._face["view_at"], turns.empty())
-        # And the same framing arriving later, from a page that loaded after zrb: a replay keeps the
-        # count it found, so `n` alone would never bring it in and it would never be learned at all.
         answers["view"] = {**_held_view, "part": "hips", "n": 7}
-        await asyncio.sleep(1.5)
+        await _until(lambda: face_zrb._face["view"].get("part") == "hips")
         later = (dict(face_zrb._face["view"]), face_zrb._face["view_at"], turns.empty())
         return first, later
     finally:
         polling.cancel()
         face_zrb.ask, face_zrb.TALK_FIRST = saved_ask, saved_talk
+        face_zrb.send = saved_send
         face_zrb._face.clear()
         face_zrb._face.update(saved_face)
         face_zrb._companion.clear()
@@ -3355,10 +3358,8 @@ def claim_voice(name: str, on: bool = True, press: int | None = None) -> int:
     for the page that never pressed and once for the page that just lost her. `on=False` is the same
     button the other way, and the page sends it whenever it stops reading her (`stopEars`).
 
-    *press* is the number the page gives the press, and the page numbers every one: the server keeps
-    the newest and refuses an older one, so a release that overtook its own claim cannot be undone by
-    it (`_record_press`). Left out, the request carries no number, which is what a page that predates
-    all this would send.
+    *press* is the press number the page sends; left out, the request carries none, as an older page's
+    would.
     """
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
     body = {"page": name, "on": on}
@@ -3832,11 +3833,7 @@ stranger.close()
 assert claim_voice("nobody") == 503, "an id with no page behind it could press for her voice"
 assert server.audio.outbound_owner() == held_by, "a refused page took her voice from the page that has it"
 
-# A press is two requests, and nothing keeps them in order: pressing on and off again on a slow phone
-# can deliver the release first, and the claim then made a page her speaker with its audio already
-# stopped -- its stream open, so the ownership stood, and every other page answered 409 until the tab
-# closed (review of #53). The page numbers its presses and the server keeps the newest, so here the
-# release is taken first and the claim it overtook has no power.
+# A release delivered before its own claim must not be undone by it: the press number decides.
 rushed = hold_page("rushed")
 assert claim_voice("rushed", on=False, press=2) == 204, "a release was refused"
 assert server.audio.outbound_owner() is None, "a release made somebody her speaker"
@@ -3850,13 +3847,8 @@ assert claim_voice("rushed", on=False, press=4) == 204
 assert server.audio.outbound_owner() is None, "a newer press off did not let her go"
 rushed.close()
 
-# An id is one page's own token, so a second stream under it is that page asking again -- a network's
-# moment, a woken screen -- and the newest stream is the one the id names from then on. The older one
-# is ended rather than left feeding beside it, which is how two streams came to answer for a single
-# page (review of #53's duplicate-id finding), and ended there and then rather than at the ping that
-# would have noticed it: a replaced stream that sleeps out its timeout is a thread and a socket held
-# for a page already being served (the review's second finding). And asking again keeps her voice: a
-# stream that ends is not a hand letting go.
+# A second stream under a held token is that page asking again: one holder, the newest, and it keeps
+# her voice. The replaced stream ends at once rather than at its next ping.
 taken = hold_page("taken")
 assert claim_voice("taken") == 204, "a page that pressed for her voice was refused"
 again, again_events = open_page("taken")
