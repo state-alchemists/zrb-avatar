@@ -3304,14 +3304,26 @@ def open_page(name: str) -> tuple[http.client.HTTPConnection, http.client.HTTPRe
     return holding, holding.getresponse()
 
 
+_held_pages: dict[http.client.HTTPConnection, http.client.HTTPResponse] = {}
+
+
 def hold_page(name: str) -> http.client.HTTPConnection:
     """Open *name*'s event stream and keep it open.
 
     An out stream is refused to a name no page owns (the refusal is asserted further down), so a test
     that asks for her voice is a page first, exactly as a browser is: its event stream, then its
     audio. The connection is the page's presence, so it is closed when the page is done.
+
+    The response is kept with the connection, not dropped: an `HTTPResponse` that is collected closes
+    the socket it reads, so the server saw the page go away one write after it arrived and a name
+    held this way stopped being a page a moment later. That is why #53 was red on four platforms and
+    green on the fifth, and why the assertion below is worth its line -- it fails where the page went,
+    rather than three hundred lines later as a header that was not in a reply.
     """
-    return open_page(name)[0]
+    holding, response = open_page(name)
+    _held_pages[holding] = response
+    assert server._is_page_here(name), f"{name} is not a page after opening its own event stream"
+    return holding
 
 
 def event_of(events, kind: str) -> dict:
