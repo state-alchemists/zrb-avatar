@@ -1512,10 +1512,9 @@ server.FRAME_SECONDS = saved_frame_seconds  # the real deadline back, for anythi
 
 # A page's cameras go with the page. A report kept for a page that has gone would grow by one set of
 # names per reload, and `/frame/devices` would keep offering cameras from tabs that are closed.
-leaving = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-leaving.request("GET", "/events?page=a-page-that-leaves")
-leaving.getresponse()
-time.sleep(0.2)
+leaving = socket.create_connection(("127.0.0.1", port), timeout=10)
+leaving.sendall(b"GET /events?page=a-page-that-leaves HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+time.sleep(0.2)  # its headers, and with them its registration
 client.request(
     "POST",
     "/frame/devices?page=a-page-that-leaves",
@@ -1523,11 +1522,14 @@ client.request(
 )
 assert client.getresponse().status == 204
 assert "a camera that left" in server.page_cameras()
+# A closed tab is a socket that is gone, and closing one plainly is a FIN: the server can go on writing
+# into it for several writes before the peer's kernel answers with a reset, and on some runners that
+# takes longer than a test can wait (ubuntu, three of six platforms). The reset is what a page that is
+# gone gives the server at its next write, so the test closes with one instead of outwaiting a kernel.
+leaving.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
 leaving.close()  # gone without saying anything, which is how a closed tab goes
-# The server finds a page that has gone by writing to it, and a write into a closed socket only meets
-# the reset after the one that fills the buffer -- so this waits for that write rather than counting
-# three of them. A runner that is slow to schedule the page's thread is a runner where three was not
-# enough: it failed on two of six platforms (review of #53).
+# The server finds a page that has gone by writing to it, and the write that meets the reset is not
+# always the first: wait for that write rather than counting three of them.
 deadline = time.monotonic() + 10
 while "a camera that left" in server.page_cameras() and time.monotonic() < deadline:
     server.broadcast(json.dumps({"type": "state", "value": "idle"}))
