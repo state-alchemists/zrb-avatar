@@ -289,3 +289,27 @@ def test_choice_rpc_replay_ordering_and_lock_invariants(live_server) -> None:
     assert "_tell_pages_choice_over(key)" in under_lock("answer_choice")
     assert "_choice = " in under_lock("close_choice")
     assert "_tell_pages_choice_over(ended" in under_lock("close_choice")
+
+
+def test_server_main_starts_music_watcher(monkeypatch) -> None:
+    started: list[tuple] = []
+
+    class _FakeThread:
+        def __init__(self, target, args=(), daemon=False) -> None:
+            started.append((target, args, daemon))
+
+        def start(self) -> None:
+            pass
+
+    class _FakeServer:
+        def serve_forever(self) -> None:
+            pass
+
+    monkeypatch.setattr(server.threading, "Thread", _FakeThread)
+    monkeypatch.setattr(server, "serve", lambda host, port: _FakeServer())
+    monkeypatch.setattr(server, "music_command", lambda: ["fake-watcher"])
+    monkeypatch.setattr(server, "env_get", lambda name, default="": "auto" if name == "MUSIC" else default)
+
+    server.main()
+    assert started == [(server.watch_music, (["fake-watcher"],), True)]
+

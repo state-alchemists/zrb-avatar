@@ -29,7 +29,8 @@ import time
 import urllib.parse
 import urllib.request
 import webbrowser
-from importlib.metadata import PackageNotFoundError, version as package_version
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as package_version
 from pathlib import Path
 
 from zrb_avatar import assets, config, daemon

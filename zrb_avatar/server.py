@@ -59,19 +59,29 @@ from zrb_avatar.config import (
     TEMPLATE_FILE,
     TOKEN,
     TRANSCRIPT_MESSAGES,
-    env_flag as _on,
     env_get,
     env_name,
+)
+from zrb_avatar.config import (
+    env_flag as _on,
 )
 from zrb_avatar.http_utils import (
     RANGE,
     asked_range,
+)
+from zrb_avatar.http_utils import (
     peer_closed as _peer_closed,
+)
+from zrb_avatar.http_utils import (
     status_reason as _status_reason,
 )
 from zrb_avatar.music import (
     MACOS_MEDIA_SCRIPT as _MACOS_MEDIA,
+)
+from zrb_avatar.music import (
     WINDOWS_MEDIA_SCRIPT as _WINDOWS_MEDIA,
+)
+from zrb_avatar.music import (
     music_command,
 )
 

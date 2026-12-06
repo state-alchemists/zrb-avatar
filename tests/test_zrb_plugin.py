@@ -11,9 +11,9 @@ import pytest
 
 pytest.importorskip("zrb")
 
+import zrb_avatar.zrb_init as face_zrb  # noqa: E402
 from zrb_avatar import client  # noqa: E402
 from zrb_avatar.zrb_plugin import pose_spec, sensing, tools  # noqa: E402
-import zrb_avatar.zrb_init as face_zrb  # noqa: E402
 
 
 TOOL_PROSE_BUDGET = 4_700
@@ -164,6 +164,25 @@ def test_all_zrb_imports_in_plugin_resolve() -> None:
             return False
         return all(hasattr(imported, alias.name) for alias in node.names)
 
+    def rescues(
+        node: ast.ImportFrom, parents: dict[int, ast.AST]
+    ) -> list[ast.ImportFrom]:
+        child: ast.AST = node
+        while id(child) in parents:
+            child = parents[id(child)]
+            if isinstance(child, ast.Try):
+                return [
+                    other
+                    for handler in child.handlers
+                    for other in ast.walk(handler)
+                    if isinstance(other, ast.ImportFrom)
+                    and other.module
+                    and sorted(a.name for a in other.names)
+                    == sorted(a.name for a in node.names)
+                    and resolves(other)
+                ]
+        return []
+
     for path in files:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         fallbacks = {
@@ -179,23 +198,6 @@ def test_all_zrb_imports_in_plugin_resolve() -> None:
             for child in ast.iter_child_nodes(parent)
         }
 
-        def rescues(node: ast.ImportFrom) -> list[ast.ImportFrom]:
-            child: ast.AST = node
-            while id(child) in parents:
-                child = parents[id(child)]
-                if isinstance(child, ast.Try):
-                    return [
-                        other
-                        for handler in child.handlers
-                        for other in ast.walk(handler)
-                        if isinstance(other, ast.ImportFrom)
-                        and other.module
-                        and sorted(a.name for a in other.names)
-                        == sorted(a.name for a in node.names)
-                        and resolves(other)
-                    ]
-            return []
-
         for node in ast.walk(tree):
             if not isinstance(node, ast.ImportFrom) or not node.module:
                 continue
@@ -203,4 +205,8 @@ def test_all_zrb_imports_in_plugin_resolve() -> None:
                 continue
             if id(node) in fallbacks:
                 continue
-            assert resolves(node) or rescues(node), (path.name, node.module, "no layout resolves")
+            assert resolves(node) or rescues(node, parents), (
+                path.name,
+                node.module,
+                "no layout resolves",
+            )

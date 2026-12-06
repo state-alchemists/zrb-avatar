@@ -104,7 +104,7 @@ def describe_took(took: dict) -> str:
             numbers = [v for v in value if isinstance(v, (int, float))]
             if axes and len(numbers) == len(axes) == len(value):
                 parts.append(
-                    f"{label} " + ", ".join(f"{a} {n:g}" for a, n in zip(axes, numbers))
+                    f"{label} " + ", ".join(f"{a} {n:g}" for a, n in zip(axes, numbers, strict=True))
                 )
             else:
                 parts.append(
