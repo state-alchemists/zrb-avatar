@@ -346,6 +346,10 @@ _page_ids: dict[queue.Queue, str] = {}
 # so it ends there and then, rather than at the next write that fails -- which is a ping away, up to
 # fifteen seconds of a thread and a socket held for a page that is already being served (review of #53).
 _STREAM_REPLACED = object()
+# The newest press each page has made, by the id that page gave at /events?page=<id>. A press is a
+# decision and the wire is not ordered, so the number is what decides, not the arrival: see
+# `_record_press`. Discarded with the page, like everything else held here.
+_last_presses: dict[str, int] = {}
 # The question a page is showing, and the answer it takes: one at a time, because zrb asks one at a
 # time and a second question replaces the first. Kept here rather than in the pages because it is one
 # question for the whole room -- a reload must come back to the panel that is up (`_replay`), and an
@@ -1161,6 +1165,24 @@ def _is_page_here(page: str) -> bool:
         return False
     with _lock:
         return page in _page_ids.values()
+
+
+def _record_press(page: str, press: int) -> bool:
+    """Whether *press* is newer than the last one *page* made, and it now is the last.
+
+    Pressing on and off again is two requests, and nothing keeps them in order: a phone on a slow
+    network can deliver the release first, and the claim then made a page her speaker with its audio
+    already stopped -- its stream open, so the ownership stood, and every other page answered 409
+    until that tab closed (review of #53).
+
+    The page numbers its presses and never reuses one, so this is order-free: whichever arrives, the
+    newest number is the one that counts, and a press older than the last one has no power.
+    """
+    with _lock:
+        if press <= _last_presses.get(page, -1):
+            return False
+        _last_presses[page] = press
+        return True
 
 
 def _last_refusal(waiting: dict) -> str:
@@ -2376,16 +2398,26 @@ class Handler(BaseHTTPRequestHandler):
 
         Only a page that is here can claim. The id decides whose stream is served and whose is
         ended, and an id with nothing behind it would be a name held for a caller that invented it.
+
+        A press carries the number of the press it is, and the number decides what counts: pressing
+        on and off again while the first request is still travelling can deliver the release first,
+        and the claim then took her voice for a page with nothing playing -- every other page
+        answered 409 until its tab closed (review of #53). The page's newest press is the one that
+        counts, whatever order the two arrive in.
         """
         asked = self._claim_request()
         if asked is None:
             return
-        page, on = asked
+        page, on, press = asked
         if not _is_page_here(page):
             return self.send_error(
                 503,
                 _status_reason("a page holds an event stream before it can press for her voice"),
             )
+        if press is not None and not _record_press(page, press):
+            self.send_response(204)  # a press this page has already made a newer one after
+            self.end_headers()
+            return
         if on:
             audio.claim_outbound(page)
         else:
@@ -2394,8 +2426,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(204)
         self.end_headers()
 
-    def _claim_request(self) -> tuple[str, bool] | None:
-        """The page and direction a claim asked for, or None when the request said nothing usable."""
+    def _claim_request(self) -> tuple[str, bool, int | None] | None:
+        """The page, direction and press number a claim asked for, or None when it was unusable."""
         size = self._length(MAX_EVENT_BYTES)
         if size is None:
             return None
@@ -2408,7 +2440,8 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(page, str) or not page:
             self.send_error(400, _status_reason("a claim names the page that pressed"))
             return None
-        return page, claim.get("on", True) is not False
+        press = claim.get("press")
+        return page, claim.get("on", True) is not False, press if isinstance(press, int) else None
 
     def _relay_speech_to_page(self):
         """What zrb said, as one long response of raw frames, at the rate the headers name.
@@ -2560,6 +2593,9 @@ class Handler(BaseHTTPRequestHandler):
                 # A stream that reconnects carries the same id, so a page is only gone when no
                 # stream of its own is still open.
                 gone = page is not None and page not in _page_ids.values()
+                if gone:
+                    # The id is new on the next load, so its presses are not this page's any more.
+                    _last_presses.pop(page, None)
             if page is not None and gone:
                 forget_page_cameras(page)  # its cameras went with it
                 # And her voice, if this page was the one holding it: a tab that closed is not a

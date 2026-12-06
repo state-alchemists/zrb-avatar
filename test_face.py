@@ -3346,7 +3346,7 @@ def hold_page(name: str) -> http.client.HTTPConnection:
     return holding
 
 
-def claim_voice(name: str, on: bool = True) -> int:
+def claim_voice(name: str, on: bool = True, press: int | None = None) -> int:
     """Press *name*'s voice button: the one request that takes her voice, or lets it go.
 
     Her voice is claimed by a press and by nothing else (Go, 2026-12-06), so a test that wants a page
@@ -3354,12 +3354,20 @@ def claim_voice(name: str, on: bool = True) -> int:
     only opens the stream is here, and is refused: that is the rule the tests below check twice, once
     for the page that never pressed and once for the page that just lost her. `on=False` is the same
     button the other way, and the page sends it whenever it stops reading her (`stopEars`).
+
+    *press* is the number the page gives the press, and the page numbers every one: the server keeps
+    the newest and refuses an older one, so a release that overtook its own claim cannot be undone by
+    it (`_record_press`). Left out, the request carries no number, which is what a page that predates
+    all this would send.
     """
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    body = {"page": name, "on": on}
+    if press is not None:
+        body["press"] = press
     connection.request(
         "POST",
         "/voice",
-        body=json.dumps({"page": name, "on": on}),
+        body=json.dumps(body),
         headers={"Content-Type": "application/json"},
     )
     status = connection.getresponse().status
@@ -3823,6 +3831,24 @@ assert stranger.getresponse().status == 503, "a page that holds no event stream 
 stranger.close()
 assert claim_voice("nobody") == 503, "an id with no page behind it could press for her voice"
 assert server.audio.outbound_owner() == held_by, "a refused page took her voice from the page that has it"
+
+# A press is two requests, and nothing keeps them in order: pressing on and off again on a slow phone
+# can deliver the release first, and the claim then made a page her speaker with its audio already
+# stopped -- its stream open, so the ownership stood, and every other page answered 409 until the tab
+# closed (review of #53). The page numbers its presses and the server keeps the newest, so here the
+# release is taken first and the claim it overtook has no power.
+rushed = hold_page("rushed")
+assert claim_voice("rushed", on=False, press=2) == 204, "a release was refused"
+assert server.audio.outbound_owner() is None, "a release made somebody her speaker"
+assert claim_voice("rushed", on=True, press=1) == 204, "a press is always answered"
+assert server.audio.outbound_owner() is None, (
+    "a claim the page had already taken back made it her speaker"
+)
+assert claim_voice("rushed", on=True, press=3) == 204
+assert server.audio.outbound_owner() == "rushed", "a newer press did not take her voice"
+assert claim_voice("rushed", on=False, press=4) == 204
+assert server.audio.outbound_owner() is None, "a newer press off did not let her go"
+rushed.close()
 
 # An id is one page's own token, so a second stream under it is that page asking again -- a network's
 # moment, a woken screen -- and the newest stream is the one the id names from then on. The older one
