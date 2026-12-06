@@ -15,7 +15,6 @@ import zrb_avatar.zrb_init as face_zrb  # noqa: E402
 from zrb_avatar import client  # noqa: E402
 from zrb_avatar.zrb_plugin import pose_spec, sensing, tools  # noqa: E402
 
-
 TOOL_PROSE_BUDGET = 4_700
 TOOL_PROSE_CAP = 1_400
 
