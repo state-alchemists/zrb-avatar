@@ -32,16 +32,16 @@ import webbrowser
 from importlib.metadata import PackageNotFoundError, version as package_version
 from pathlib import Path
 
-from zrb_avatar import daemon, server
+from zrb_avatar import assets, config, daemon
 
-PORT = int(server.env_get("PORT", "7777"))
+PORT = int(config.env_get("PORT", "7777"))
 # The token server.py asks for once it is put where something other than this machine can reach
 # it. The same <PREFIX>_AVATAR_TOKEN zrb's client reads, so one setting guards every caller.
-TOKEN = server.env_get("TOKEN")
+TOKEN = config.env_get("TOKEN")
 LOG = Path(tempfile.gettempdir()) / "zrb-avatar.log"
 # How `stop` and `status` find it again: the log is in the temp folder, the pid beside the
 # models, so it survives a reboot that clears the temp folder.
-PID = server.HOME / "server.pid"
+PID = config.HOME / "server.pid"
 
 
 def headers(**extra: str) -> dict[str, str]:
@@ -78,7 +78,7 @@ def post(message: dict) -> None:
 def window() -> list[str] | None:
     """The window program: ZRB_AVATAR_APP, the Windows build from WSL, the macOS app, or
     Electron from a source checkout. None: open a browser instead."""
-    if server.env_get("APP"):
+    if config.env_get("APP"):
         return [os.environ["ZRB_AVATAR_APP"]]
     if "microsoft" in platform.uname().release.lower():
         exe = Path(
@@ -91,7 +91,7 @@ def window() -> list[str] | None:
             for d in ("/Applications", Path.home() / "Applications")
         )
         return ["open", "-n", "-a", "zrb-avatar", "--args"] if installed else None
-    source = server.HERE.parent / "app"
+    source = config.HERE.parent / "app"
     electron = source / "node_modules" / ".bin" / "electron"
     return [str(electron), str(source)] if electron.exists() else None
 
@@ -125,7 +125,7 @@ def start(args: list[str]) -> None:
     if old:
         time.sleep(0.5)
     PID.unlink(missing_ok=True)
-    pid = daemon.detach([sys.executable, str(server.HERE / "server.py")], LOG, mode="w")
+    pid = daemon.detach([sys.executable, str(config.HERE / "server.py")], LOG, mode="w")
     daemon.write_pid(PID, pid)
     program = window()
     # A guarded server refuses the window like anyone else, so the token goes with it — through the
@@ -203,7 +203,7 @@ def status() -> None:
 
 
 def actions(pool: str = "") -> None:
-    for clip in server.clips():
+    for clip in assets.list_clips():
         if not pool or clip["pool"] == pool or clip["pool"].startswith(f"{pool}/"):
             name = f"{clip['pool']}/{clip['name']}"
             print(
@@ -261,23 +261,23 @@ def snapshot(file: str) -> None:
 
 def dirs() -> None:
     for title, folders in (
-        ("models", server.MODEL_DIRS),
-        ("animations", server.ANIM_DIRS),
+        ("models", config.MODEL_DIRS),
+        ("animations", config.ANIM_DIRS),
     ):
         print(f"{title} (first match wins):")
         for folder in folders:
             print(f"  {folder}{'' if folder.is_dir() else '  (missing)'}")
-    print("found models:", ", ".join(sorted(server.models())) or "none")
-    for pool, names in sorted(server.anims().items()):
+    print("found models:", ", ".join(sorted(assets.list_models())) or "none")
+    for pool, names in sorted(assets.list_anims().items()):
         print(f"found {pool}:", ", ".join(sorted(names)))
 
 
 def anim(restore: bool) -> None:
     """What the animation folder holds, or put the shipped clips back into it."""
     if restore:
-        for note in server.seed_anims(restore=True):
+        for note in assets.seed_anims(restore=True):
             print(note)
-    for line in server.anim_report():
+    for line in assets.anim_report():
         print(line)
 
 
@@ -289,6 +289,8 @@ def main() -> None:
     elif command in ("-V", "--version"):
         print(installed_version())
     elif command == "serve":
+        from zrb_avatar import server
+
         server.main()
     elif command == "stop":
         stop()
@@ -313,7 +315,7 @@ def main() -> None:
     elif command == "anim" and args[1:] in ([], ["reset"]):
         anim("reset" in args[1:])
     elif command == "init-path":
-        print(server.HERE / "zrb_init.py")
+        print(config.HERE / "zrb_init.py")
     elif command in ("action", "music", "model", "models", "anim"):
         sys.exit(__doc__)
     elif command.startswith("-"):

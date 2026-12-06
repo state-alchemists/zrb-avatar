@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Pinned images, never `-latest` -- test_ci.py enforces it. zrb needs 3.11+.
+        # Pinned images, never `-latest` -- tests/test_ci.py enforces it. zrb needs 3.11+.
         os: [ubuntu-26.04]
         python-version: ["3.11", "3.12", "3.13", "3.14"]
         include:
@@ -43,31 +43,34 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+
       - name: Install
         # zrb stays as new as PyPI offers on purpose: a new zrb release is allowed to turn this
-        # job red, because that is the question it asks. The floor is the other half of that
-        # question -- below the typed reader there is no route for test_face.py to compare
-        # against, and the comparison would skip without saying anything was unchecked.
-        run: pip install -e ".[zrb]" "zrb>=4.0.0a3" flake8
+        # job red, because that is the question it asks.
+        run: pip install -e ".[zrb,dev]" "zrb>=4.0.0a3"
 
       - name: Resolved versions
-        run: pip freeze | grep -Ei '^(zrb|flake8|requests)='
+        run: pip freeze | grep -Ei '^(zrb|flake8|ruff|pyright|pytest|requests)='
 
-      - name: Lint
-        # Pyflakes-class checks only, as zrb does.
-        run: flake8 --select=F zrb_avatar test_face.py zrb_init.py test_ci.py test_daemon.py test_cli.py
+      - name: Lint Python
+        run: |
+          flake8 --select=F zrb_avatar tests zrb_init.py
+          ruff check zrb_avatar tests zrb_init.py
 
-      - name: Check the CI configuration
-        run: python test_ci.py
+      - name: Typecheck Python
+        run: pyright
 
-      - name: Test
-        # Also regenerates every clip in memory and fails if a shipped .vrma is stale.
-        run: python test_face.py
+      - name: Lint and test JavaScript
+        shell: bash
+        run: |
+          for f in zrb_avatar/js/*.js app/*.js tools/*.mjs; do
+            node --check "$f"
+          done
+          node --test tests/js/test_frontend.mjs
 
-      - name: Test the background start
-        # Spawns real processes: the claim is that the child outlives the caller.
-        run: python test_daemon.py
-
-      - name: Test the argument guard
-        # `start` is mocked here, because the claim is that an unknown option starts nothing.
-        run: python test_cli.py
+      - name: Test Python
+        run: pytest

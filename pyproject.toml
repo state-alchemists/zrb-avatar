@@ -16,6 +16,12 @@ dependencies = []  # the server and the CLI are stdlib only; zrb_init.py runs in
 
 [project.optional-dependencies]
 zrb = ["zrb"]
+dev = [
+  "flake8>=7.0",
+  "pyright>=1.1.380",
+  "pytest>=8.0",
+  "ruff>=0.8.0",
+]
 
 [project.scripts]
 zrb-avatar = "zrb_avatar.__main__:main"
@@ -28,3 +34,26 @@ packages = ["zrb_avatar"]
 
 [tool.hatch.build.targets.sdist]
 include = ["zrb_avatar", "tools", "README.md", "PROVENANCE.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+exclude = ["tools"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "B", "UP"]
+ignore = [
+  "E501",  # prose comments and tool docstrings may wrap past 100 chars
+  "UP037", # quoted forward refs kept where helpful
+]
+
+[tool.pyright]
+pythonVersion = "3.10"
+include = ["zrb_avatar"]
+typeCheckingMode = "basic"
+reportMissingImports = "warning"

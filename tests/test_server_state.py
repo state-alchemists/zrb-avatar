@@ -1,0 +1,291 @@
+"""Server state, replay, music watcher, autonomy persistence, pose/view/reflex, transcript, and choice tests."""
+
+from __future__ import annotations
+
+import ast
+import json
+import queue
+import subprocess
+import sys
+import time
+from types import SimpleNamespace
+
+from tests.conftest import next_event
+from zrb_avatar import music, server
+
+
+def test_music_state_manual_override_and_watchers(live_server) -> None:
+    server.set_music(False)
+    server.watch_music([sys.executable, "-c", "print('Playing')"])
+    assert server.music_state() == {"playing": True, "choice": None}
+    server.watch_music([sys.executable, "-c", "print('Paused')"])
+    assert server.music_state() == {"playing": False, "choice": None}
+
+    # Manual choice holds over system watcher until `auto`.
+    assert live_server.post("/event", '{"type":"music","value":true}')[0] == 204
+    assert server.music_state() == {"playing": True, "choice": True}
+    server.set_music(False)
+    assert server.music_state() == {"playing": True, "choice": True}
+    assert live_server.post("/event", '{"type":"music","value":"auto"}')[0] == 204
+    assert server.music_state() == {"playing": False, "choice": None}
+    assert live_server.post("/event", '{"type":"music","value":"invalid"}')[0] == 400
+
+
+def test_macos_media_watcher_media_control_and_applescript() -> None:
+    no_mc = lambda _name: None  # noqa: E731
+    assert music.macos_media(
+        run=lambda *a, **k: SimpleNamespace(stdout=" Playing \n"), which=no_mc
+    ) == "Playing"
+    assert music.macos_media(
+        run=lambda *a, **k: SimpleNamespace(stdout=""), which=no_mc
+    ) is None
+
+    def _hang(*a, **k):
+        raise subprocess.TimeoutExpired("osascript", 1)
+
+    assert music.macos_media(run=_hang, which=no_mc) is None
+
+    has_mc = lambda name: "/usr/local/bin/media-control" if name == "media-control" else None  # noqa: E731
+
+    def _media(media_out, media_code=0, script_out="Paused"):
+        def run(command, **kwargs):
+            if command[0].endswith("media-control"):
+                return SimpleNamespace(stdout=media_out, returncode=media_code)
+            return SimpleNamespace(stdout=script_out, returncode=0)
+
+        return run
+
+    tab = '{"title":"x","playing":%s,"playbackRate":%s}'
+    assert music.macos_media(run=_media(tab % ("true", 1)), which=has_mc) == "Playing"
+    assert music.macos_media(run=_media(tab % ("false", 0)), which=has_mc) == "Paused"
+    assert music.macos_media(run=_media('{"is_playing": true}'), which=has_mc) == "Playing"
+    assert music.macos_media(run=_media('{"playbackRate": 1}'), which=has_mc) == "Playing"
+    assert music.macos_media(run=_media("null"), which=has_mc) == "Paused"
+    for odd in ("", "not json", "[1, 2]", "3"):
+        assert music.macos_media(run=_media(odd, script_out="Playing"), which=has_mc) == "Playing"
+    assert (
+        music.macos_media(run=_media('{"is_playing": true}', media_code=1, script_out="Paused"), which=has_mc)
+        == "Paused"
+    )
+    assert "Spotify" in music.MACOS_MEDIA_SCRIPT and "Music" in music.MACOS_MEDIA_SCRIPT
+    assert "is running" in music.MACOS_MEDIA_SCRIPT
+
+
+def test_model_persistence_and_replay(live_server) -> None:
+    (live_server.tmp_path / "models" / "other.vrm").write_bytes(b"other")
+    assert live_server.post("/event", '{"type":"model","value":"other"}')[0] == 204
+    assert live_server.post("/event", '{"type":"model","value":"missing"}')[0] == 400
+    assert server.MODEL_FILE.read_text(encoding="utf-8") == "other"
+
+    # A connecting page without ?model= receives the remembered model in replay.
+    conn, stream = live_server.open_events()
+    try:
+        assert next_event(stream) == {"type": "model", "value": "other"}
+    finally:
+        conn.close()
+
+
+def test_autonomy_persistence_timed_override_and_reflex(live_server) -> None:
+    assert server.autonomy_state() == server.AUTONOMY_DEFAULTS
+    assert live_server.post("/event", '{"type":"autonomy","value":{"dance":true}}')[0] == 204
+    assert server.agreed("dance") is True
+    saved = json.loads(server.AUTONOMY_FILE.read_text(encoding="utf-8"))
+    assert saved == {"dance": True}  # only non-defaults persisted
+
+    # Temporary override does not touch disk and expires automatically.
+    assert live_server.post(
+        "/event", '{"type":"autonomy","value":{"cover":false},"seconds":0.1}'
+    )[0] == 204
+    assert server.agreed("cover") is False
+    assert "cover" not in json.loads(server.AUTONOMY_FILE.read_text(encoding="utf-8"))
+    time.sleep(0.15)
+    assert server.agreed("cover") is True
+
+    # Invalid switches/values rejected.
+    assert live_server.post("/event", '{"type":"autonomy","value":{"nope":true}}')[0] == 400
+    assert live_server.post("/event", '{"type":"autonomy","value":{"dance":"yes"}}')[0] == 400
+
+    # Reflex covers on shy look, ignores replay views, and drops when cover consent withdrawn.
+    server.REFLEX = True
+    conn, stream = live_server.open_events()
+    try:
+        _ = next_event(stream)  # autonomy replay (dance=True)
+        # Replay view updates _view without incrementing n or triggering reflex.
+        assert live_server.post(
+            "/event",
+            '{"type":"view","part":"chest","side":"front","close":true,"shy":true,"replay":true,"run":"r1","seq":1}',
+        )[0] == 204
+        assert json.loads(live_server.get("/view")[1])["n"] == 0
+
+        # Real shy look triggers cover/chest.
+        assert live_server.post(
+            "/event",
+            '{"type":"view","part":"chest","side":"front","close":true,"shy":true,"run":"r1","seq":2}',
+        )[0] == 204
+        assert next_event(stream) == {"type": "cover", "pool": "cover/chest", "reflex": True}
+
+        # Stale seq is dropped.
+        assert live_server.post(
+            "/event",
+            '{"type":"view","part":"face","side":"front","close":false,"shy":false,"run":"r1","seq":1}',
+        )[0] == 204
+        assert json.loads(live_server.get("/view")[1])["part"] == "chest"
+
+        # Withdrawing cover consent drops an active cover immediately.
+        assert live_server.post("/event", '{"type":"autonomy","value":{"cover":false}}')[0] == 204
+        assert next_event(stream) == {"type": "cover", "pool": None}
+    finally:
+        conn.close()
+
+
+def test_held_pose_and_posed_receipt_storage(live_server) -> None:
+    page_queue: queue.Queue = queue.Queue()
+    with server._lock:
+        server._clients.add(page_queue)
+    try:
+        assert live_server.post(
+            "/event",
+            '{"type":"posed","nonce":"n-pose","model":"mine","took":{"gesture":"wave"}}',
+        )[0] == 204
+        assert page_queue.empty()
+    finally:
+        with server._lock:
+            server._clients.discard(page_queue)
+
+    status, body, _ = live_server.get("/posed?nonce=n-pose")
+    assert status == 200 and json.loads(body) == {"gesture": "wave", "model": "mine"}
+
+    # First page wins for a nonce.
+    assert live_server.post(
+        "/event", '{"type":"posed","nonce":"n-pose","took":{"gesture":"bow"}}'
+    )[0] == 204
+    assert json.loads(live_server.get("/posed?nonce=n-pose")[1]) == {
+        "gesture": "wave",
+        "model": "mine",
+    }
+    assert live_server.get("/posed?nonce=missing")[0] == 404
+    assert live_server.post("/event", '{"type":"posed","took":{}}')[0] == 400
+
+    # Bounded eviction.
+    for i in range(server.POSED_KEPT + 2):
+        assert live_server.post(
+            "/event", json.dumps({"type": "posed", "nonce": f"n{i}", "took": {"seconds": i}})
+        )[0] == 204
+    assert live_server.get("/posed?nonce=n0")[0] == 404
+    assert json.loads(live_server.get(f"/posed?nonce=n{server.POSED_KEPT + 1}")[1]) == {
+        "seconds": server.POSED_KEPT + 1
+    }
+
+
+def test_transcript_draft_replacement_replay_and_cap(live_server) -> None:
+    conn, stream = live_server.open_events()
+    try:
+        assert live_server.post("/event", '{"type":"message","role":"user","text":"hello"}')[0] == 204
+        assert next_event(stream) == {"type": "message", "role": "user", "text": "hello"}
+        assert live_server.post("/event", '{"type":"message","role":"assistant","text":"**draft**"}')[0] == 204
+        assert next_event(stream) == {"type": "message", "role": "assistant", "text": "**draft**"}
+        assert live_server.post("/event", '{"type":"message","role":"system","text":"nope"}')[0] == 400
+        assert live_server.post("/event", '{"type":"message","role":"user","text":"   "}')[0] == 204
+
+        # Second consecutive assistant message replaces the draft and broadcasts full history.
+        assert live_server.post("/event", '{"type":"message","role":"assistant","text":"**hi**"}')[0] == 204
+        assert next_event(stream) == {
+            "type": "history",
+            "messages": [
+                {"type": "message", "role": "user", "text": "hello"},
+                {"type": "message", "role": "assistant", "text": "**hi**"},
+            ],
+        }
+
+        late_conn, late_stream = live_server.open_events()
+        try:
+            assert next_event(late_stream) == {
+                "type": "history",
+                "messages": list(server._transcript),
+            }
+        finally:
+            late_conn.close()
+    finally:
+        conn.close()
+
+    saved_cap = server.TRANSCRIPT_MESSAGES
+    server.TRANSCRIPT_MESSAGES = 2
+    try:
+        assert live_server.post("/event", '{"type":"message","role":"user","text":"third"}')[0] == 204
+        assert [t["text"] for t in server._transcript] == ["**hi**", "third"]
+    finally:
+        server.TRANSCRIPT_MESSAGES = saved_cap
+
+
+def test_choice_rpc_replay_ordering_and_lock_invariants(live_server) -> None:
+    question = {
+        "type": "choice",
+        "id": "ask-1",
+        "question": "Which branch?",
+        "header": "merge",
+        "options": [
+            {"label": "main", "description": ""},
+            {"label": "release", "description": "the one the app runs"},
+        ],
+        "total": 2,
+        "index": 1,
+    }
+    conn, stream = live_server.open_events()
+    try:
+        assert live_server.post("/event", json.dumps(question))[0] == 204
+        assert server.pending_choice() == question
+        assert next_event(stream) == question
+
+        late_conn, late_stream = live_server.open_events()
+        try:
+            assert next_event(late_stream) == question
+        finally:
+            late_conn.close()
+
+        assert live_server.post(
+            "/event", json.dumps({"type": "answer", "id": "ask-1", "choice": "release"})
+        )[0] == 204
+        assert server.pending_choice() == {}
+        assert live_server.post("/event", '{"type":"state","value":"idle"}')[0] == 204
+        assert next_event(stream) == {"type": "choice", "id": "ask-1", "closed": True}
+        assert next_event(stream) == {"type": "state", "value": "idle"}
+
+        # Choice without id refused.
+        assert live_server.post("/event", '{"type":"choice","question":"no id"}')[0] == 400
+
+        # Direct unit semantics: replacement releases old waiter; stale answer ignored; close withdraws.
+        first = server.ask_choice({"type": "choice", "id": "ask-2", "question": "one", "options": []})
+        second = server.ask_choice({"type": "choice", "id": "ask-3", "question": "two", "options": []})
+        assert first["done"].is_set() and first["answer"] is None
+        assert not second["done"].is_set()
+        assert live_server.post("/event", '{"type":"answer","id":"ask-3","choice":"yes"}')[0] == 204
+        assert server.wait_for_answer(second, 1) == "yes"
+
+        third = server.ask_choice({"type": "choice", "id": "ask-4", "question": "three", "options": []})
+        assert live_server.post("/event", '{"type":"answer","id":"ask-3","choice":"yes"}')[0] == 204
+        assert not third["done"].is_set()
+        assert server.close_choice(third) and server.wait_for_answer(third, 0) is None
+        assert not server.close_choice(third)
+    finally:
+        conn.close()
+
+    # Lock-ordering AST guard: choice writes and SSE broadcasts happen under the same `_lock`.
+    tree = ast.parse((server.HERE / "server.py").read_text(encoding="utf-8"))
+
+    def under_lock(fn_name: str) -> str:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name == fn_name:
+                for inner in ast.walk(node):
+                    if (
+                        isinstance(inner, ast.With)
+                        and ast.unparse(inner.items[0].context_expr) == "_lock"
+                    ):
+                        return ast.unparse(inner)
+        return ""
+
+    assert "_choice = asked" in under_lock("ask_choice")
+    assert "_send_all(json.dumps(asked" in under_lock("ask_choice")
+    assert "_choice = " in under_lock("answer_choice")
+    assert "_tell_pages_choice_over(key)" in under_lock("answer_choice")
+    assert "_choice = " in under_lock("close_choice")
+    assert "_tell_pages_choice_over(ended" in under_lock("close_choice")

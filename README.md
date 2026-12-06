@@ -875,40 +875,46 @@ to zrb and the window connects to it.
 
 | File | Role |
 | --- | --- |
-| `zrb_avatar/zrb_init.py` | The zrb side, loaded through `ZRB_INIT_SCRIPTS`: zrb's speech (moving the mouth, silent for "nothing to say"), the face hooks, her tools, and the optional triggers that let her speak first. |
+| `zrb_avatar/zrb_init.py` & `zrb_avatar/zrb_plugin/` | The zrb integration, loaded through `ZRB_INIT_SCRIPTS`: multi-version zrb shim (`compat.py`), speech wrapper (`speech.py`), pose vocabulary/receipts (`pose_spec.py`), ambient sensing & proactive triggers (`sensing.py`), and the eleven `Avatar*` tools (`tools.py`). |
 | `zrb_avatar/client.py` | Sends events to the server: state and emotion from zrb's hooks, mouth openness from the loudness of the speech audio. Skips sending when the server is down. |
-| `zrb_avatar/server.py` | The server (Python standard library only): serves the page, the models and the animations from their folders, and relays every event to the open windows over Server-Sent Events. |
+| `zrb_avatar/server.py` | The HTTP/SSE server (Python standard library only): routes requests, holds live state, and relays events to open windows, backed by focused modules for configuration (`config.py`), models & animations (`assets.py`), media watchers (`music.py`), camera/snapshot RPC (`cameras.py`), HTTP range/caching utilities (`http_utils.py`), auth (`auth.py`), audio streams (`audio.py`), and typed input (`typed.py`). |
 | `zrb_avatar/face.html` | The page: its style and the three.js / three-vrm imports; the code is in `js/`. |
-| `zrb_avatar/js/main.js` | Wires it together: loads the model, follows the server's events, draws each frame. |
+| `zrb_avatar/js/main.js` | Wires the frontend together: WebGL bootstrap, model hot-swapping, input listeners, SSE dispatch, and the adaptive-FPS render loop, delegating to focused UI/utility modules (`wake.js`, `loader.js`, `choice.js`, `hud.js`, `history.js`, `typed.js`, `desktop.js`, `camera.js`, `audio.js`, `audio_worklets.js`). |
 | `zrb_avatar/js/clips.js` | Loads the `.vrma` animations as clips for the model. |
 | `zrb_avatar/js/motion.js` | Which clip plays: the state's pool looping, actions once on top, a cover held at its last frame. |
 | `zrb_avatar/js/alive.js` | The breathing and slow posture drift under every clip and pose, so a held body is alive. |
 | `zrb_avatar/js/expression.js` | Her face: blinks, lip sync, eye contact, smiles, emotions and the five blends behind them, head tilt and nods. |
 | `zrb_avatar/js/view.js` | What the user is looking at: the part of her at the middle of the window, from which side, how close. |
-| `zrb_avatar/js/pose.js` | Her body moved by zrb (`AvatarPose`): gestures, hands placed by IK, head and posture, over the clip. |
+| `zrb_avatar/js/pose.js`, `pose_vocab.js`, `pose_math.js` | Her body moved by zrb (`AvatarPose`): gesture/joint vocabulary (`pose_vocab.js`), pure clamping/spring math (`pose_math.js`), and the 2-bone IK / head-collision solver (`pose.js`). |
 | `zrb_avatar/js/blush.js` | Her blush, placed from where her blink and mouth move her face. |
 | `zrb_avatar/js/framing.js` | The camera, and the app window's size: measures every clip's reach once, then frames it from any angle. |
-| `zrb_avatar/__main__.py` | The `zrb-avatar` command. |
+| `zrb_avatar/__main__.py` & `daemon.py` | The `zrb-avatar` command and background daemon management. |
 | `zrb_avatar/anim/` | The animations that ship with the package (`.vrma` files, by pool). |
 | `app/` | The desktop window: an Electron shell (`main.js`) that shows the page see-through and always on top; `preload.js` lets that page size the window, and nothing else. |
-| `test_face.py` | The self-check. |
-| `zrb_init.py`, `.github/workflows/` | CI: the tests and lint on every push and pull request, and an LLM code review (the repository's own `review` and `submit-comment` zrb tasks, in the root `zrb_init.py`) posted on pull requests. |
+| `tests/` | Modular `pytest` test suite (Python backend, HTTP/SSE, auth, CLI, daemon, zrb plugin, CI guards) and `tests/js/` Node.js unit tests. |
+| `Makefile`, `pyproject.toml`, `.pre-commit-config.yaml` | SDLC tooling: linting (`ruff`/`flake8`, `node --check`), static type checking (`pyright`), formatting, pre-commit hooks, and test targets. |
+| `zrb_init.py`, `.github/workflows/` | CI: lint, typecheck, Python/JS tests on every push and pull request, and an LLM code review (the repository's own `review` and `submit-comment` zrb tasks, in the root `zrb_init.py`) posted on pull requests. |
 
 ## Test
 
 ```sh
-python3 test_face.py                        # with a Python that has zrb installed
+pip install -e ".[zrb,dev]"
+make check                                  # lint + pyright + pytest + JS unit tests
+pytest                                      # Python suite only
+node --test tests/js/test_frontend.mjs      # JavaScript unit tests only
 ```
 
-It checks the search paths, the event relay, the remembered model choice, the music state and
-watcher (`media-control` and AppleScript), and that every shipped `.vrma` is real glTF with the
-humanoid bones and valid channel references.
+The test suite checks search paths and template seeding, HTTP/SSE event relay, Range/ETag caching,
+audio/typed streaming, multi-page camera routing, remembered model & autonomy persistence, music
+watchers, `Avatar*` tools and zrb compatibility, CI security rules, every shipped `.vrma` binary,
+and JavaScript syntax and pure-module logic.
 
-CI (`.github/workflows/test.yml`) runs it with a pyflakes lint on every push to `main` and every pull
-request: Python 3.11–3.14 on Linux, and 3.13 on Windows and macOS. On pull requests from a branch of
-this repository (not a fork), `code-review.yml` also has zrb review the diff and post the report as a
-comment (`zrb submit-comment`, defined in the root `zrb_init.py`); it needs the `OPENAI_API_KEY`
-secret (and optionally `ZRB_LLM_MODEL`), and skips itself without it.
+CI (`.github/workflows/test.yml`) runs `flake8`, `ruff`, `pyright`, `node --check`, `node --test`,
+and `pytest` on every push to `main` and every pull request: Python 3.11–3.14 on Linux, and 3.13 on
+Windows and macOS. On pull requests from a branch of this repository (not a fork), `code-review.yml`
+also has zrb review the diff and post the report as a comment (`zrb submit-comment`, defined in the
+root `zrb_init.py`); it needs the `OPENAI_API_KEY` secret (and optionally `ZRB_LLM_MODEL`), and
+skips itself without it.
 
 ## Releasing
 
