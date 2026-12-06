@@ -318,12 +318,8 @@ let her = null; // the model on screen and everything bound to it, see show()
 // happened to arrive last, and `run` says a reloaded page outranks everything the last one said.
 const viewRun = Math.random().toString(36).slice(2);
 let viewSeq = 0;
-// This page's own name, and the only one it has: a reload is a new page with a new name, and the
-// server keeps each page's camera names and her voice under it -- so a photo is asked of the page
-// that has the camera rather than of every page in the room, and her voice is kept for the page whose
-// button was pressed. The name is 128 random bits, minted here and never shown: a page's stream, its
-// claim for her voice and its ask for her voice all carry this one value, so there is no second
-// secret to keep in step with it (a key the release path forgot was how #53's last finding happened).
+// This page's own name: 128 random bits, minted here and never shown, used for its event stream and
+// for every request about her voice.
 const pageId = Array.from(
   crypto.getRandomValues(new Uint8Array(16)),
   byte => byte.toString(16).padStart(2, '0'),

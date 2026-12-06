@@ -337,19 +337,9 @@ _transcript: list[dict] = []
 # Which page each event stream is, by the id that page gave at /events?page=<id>. Held with the pages
 # themselves, because it is discarded with them.
 _page_ids: dict[queue.Queue, str] = {}
-# An id is one page's, and the page makes it: 128 random bits, minted at load and never shown. It is
-# not a name the page was given and guarded by a second secret -- that was two handles for one page,
-# and every seam between them was a way to lose one: a release that forgot its key, a name two
-# streams could both take, a reconnect that arrived before its key did (review of #53). One value,
-# the same one in the stream's query and in every claim, names the page and nothing else can.
-# What a stream's loop sees when a newer stream has taken its page. It is put in that stream's queue
-# so it ends there and then, rather than at the next write that fails -- which is a ping away, up to
-# fifteen seconds of a thread and a socket held for a page that is already being served (review of #53).
-_STREAM_REPLACED = object()
-# The newest press each page has made, by the id that page gave at /events?page=<id>. A press is a
-# decision and the wire is not ordered, so the number is what decides, not the arrival: see
-# `_record_press`. Discarded with the page, like everything else held here.
-_last_presses: dict[str, int] = {}
+# An id is a page's own token: 128 random bits, minted by the page and never shown.
+_STREAM_REPLACED = object()  # put in a stream's queue when a newer stream takes its page
+_last_presses: dict[str, int] = {}  # the newest press number each page has sent
 # The question a page is showing, and the answer it takes: one at a time, because zrb asks one at a
 # time and a second question replaces the first. Kept here rather than in the pages because it is one
 # question for the whole room -- a reload must come back to the panel that is up (`_replay`), and an
@@ -1158,8 +1148,7 @@ def _is_page_here(page: str) -> bool:
     so a request that arrives before its own event stream is refused and retried rather than left
     playing from a channel registered under a name nothing behind it owns.
 
-    The id is a page's own token, minted by the page itself and never shown, so a name that is here
-    is that page and no other: there is no second secret to ask for, and no place to forget it.
+    The id is a page's own token, so a name that is here is that page and no other.
     """
     if not page:
         return False
@@ -1170,13 +1159,8 @@ def _is_page_here(page: str) -> bool:
 def _record_press(page: str, press: int) -> bool:
     """Whether *press* is newer than the last one *page* made, and it now is the last.
 
-    Pressing on and off again is two requests, and nothing keeps them in order: a phone on a slow
-    network can deliver the release first, and the claim then made a page her speaker with its audio
-    already stopped -- its stream open, so the ownership stood, and every other page answered 409
-    until that tab closed (review of #53).
-
-    The page numbers its presses and never reuses one, so this is order-free: whichever arrives, the
-    newest number is the one that counts, and a press older than the last one has no power.
+    A press is two requests and the wire does not order them: a release that arrives before its own
+    claim must still win, so the newest number decides and an older one has no power.
     """
     with _lock:
         if press <= _last_presses.get(page, -1):
@@ -2390,20 +2374,11 @@ class Handler(BaseHTTPRequestHandler):
     def _claim_voice(self):
         """The page pressed its voice button: her voice is this page's, or not any more.
 
-        A request of its own rather than the stream, because the stream is asked for again whenever
-        it ends -- a rate change, a woken screen, a page that was displaced -- and asking must not
-        take her back from the hand that just pressed (review of #53). So a press claims, a press off
-        lets go, and a page that merely reloads does neither: it hears her when somebody presses, not
-        when it loads (Go, 2026-12-06).
+        A press claims, a press off lets go, and a page that merely reloads or re-asks does neither
+        (Go, 2026-12-06). Only a page holding an event stream can press.
 
-        Only a page that is here can claim. The id decides whose stream is served and whose is
-        ended, and an id with nothing behind it would be a name held for a caller that invented it.
-
-        A press carries the number of the press it is, and the number decides what counts: pressing
-        on and off again while the first request is still travelling can deliver the release first,
-        and the claim then took her voice for a page with nothing playing -- every other page
-        answered 409 until its tab closed (review of #53). The page's newest press is the one that
-        counts, whatever order the two arrive in.
+        The press number decides what counts: a release can arrive before its own claim, and the
+        newest number wins whichever order they come in.
         """
         asked = self._claim_request()
         if asked is None:
@@ -2539,11 +2514,8 @@ class Handler(BaseHTTPRequestHandler):
         # (or a release) arriving between them would be in neither, and a reload would stand her up
         # in the middle of a thought — or bring back a posture she had already let go of.
         #
-        # A stream that arrives under an id another stream holds is that same page asking again -- a
-        # network's moment, a woken screen -- because the id is the page's own token and there is no
-        # other holder of it. The newer stream is the one the id names from then on, and the older is
-        # ended here rather than left for its next write to notice: it is told in its own queue, so
-        # its thread and socket are gone now instead of at the next ping.
+        # A stream under an id another stream holds is that page asking again: the newer one wins,
+        # and the older is ended here rather than at its next failed write.
         with _lock:
             if page:
                 for older in [c for c, named in _page_ids.items() if named == page]:

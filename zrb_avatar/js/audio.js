@@ -194,11 +194,7 @@ export function createAudio({ onState, page = '' } = {}) {
   // for it: a press-off and the press after it are two requests, and a release that landed after the
   // claim would take her voice away from the page that had just asked for it.
   let releasing = null;
-  // How many times this page has pressed its voice button, which is what the server orders the two
-  // requests of a press by (`_record_press`). Pressing on and off again is two requests and the
-  // network need not keep them in order: a phone can deliver the release first, and the claim then
-  // made her voice this page's with its audio already stopped. The number is never reused, so the
-  // newest press is the one that counts whichever arrives first (review of #53).
+  // The number of the last press this page made. The server keeps only a newer one (`_record_press`).
   let press = 0;
   // `elsewhere` is "another page has her voice", said by the server (see speakerIs). It is what the
   // row writes instead of "voice off", because a page silenced by another page's press is not a page
