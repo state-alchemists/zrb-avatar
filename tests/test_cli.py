@@ -1,0 +1,67 @@
+"""CLI argument handling tests (`zrb-avatar`)."""
+
+from __future__ import annotations
+
+import contextlib
+import importlib.metadata
+import io
+import sys
+from unittest import mock
+
+from zrb_avatar import __main__ as cli
+
+
+def run_cli(argv: list[str], start=cli.start) -> tuple[str, str, int]:
+    out, err = io.StringIO(), io.StringIO()
+    code = 0
+    with mock.patch.object(cli, "start", start):
+        with mock.patch.object(sys, "argv", ["zrb-avatar", *argv]):
+            try:
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    cli.main()
+            except SystemExit as leaving:
+                code = leaving.code if isinstance(leaving.code, int) else 1
+    return out.getvalue(), err.getvalue(), code
+
+
+def test_version_prints_metadata_version_and_starts_nothing() -> None:
+    started: list[list[str]] = []
+    said, _, code = run_cli(["--version"], lambda args: started.append(args))
+    assert started == []
+    assert code == 0
+    assert said.strip() and said.strip()[0].isdigit()
+    try:
+        installed = importlib.metadata.version("zrb-avatar")
+    except importlib.metadata.PackageNotFoundError:
+        installed = "0.0.0"
+    assert said.strip() == installed
+
+
+def test_unknown_option_is_refused_and_starts_nothing() -> None:
+    started: list[list[str]] = []
+    _, refused, code = run_cli(["--nonsense"], lambda args: started.append(args))
+    assert code == 2
+    assert started == []
+    assert "unknown option '--nonsense'" in refused
+
+
+def test_model_name_reaches_start() -> None:
+    started: list[list[str]] = []
+    run_cli(["tara-navy-dress"], lambda args: started.append(args))
+    assert started == [["tara-navy-dress"]]
+
+
+def test_help_prints_usage_and_starts_nothing() -> None:
+    started: list[list[str]] = []
+    said, _, code = run_cli(["--help"], lambda args: started.append(args))
+    assert code == 0
+    assert started == []
+    assert "zrb-avatar status" in said
+    assert "--version" in said
+
+
+def test_window_honours_custom_env_prefix(monkeypatch) -> None:
+    monkeypatch.setenv("_ZRB_ENV_PREFIX", "ACME")
+    monkeypatch.delenv("ZRB_AVATAR_APP", raising=False)
+    monkeypatch.setenv("ACME_AVATAR_APP", "/opt/acme-avatar")
+    assert cli.window() == ["/opt/acme-avatar"]

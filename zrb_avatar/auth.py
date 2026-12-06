@@ -69,8 +69,7 @@ def _offered(headers, query: str):
     """
     yield from _from_authorization(headers.get("Authorization") or "")
     yield from _from_cookie(headers.get("Cookie") or "")
-    for value in urllib.parse.parse_qs(query).get("token", []):
-        yield value
+    yield from urllib.parse.parse_qs(query).get("token", [])
 
 
 def _from_authorization(header: str):

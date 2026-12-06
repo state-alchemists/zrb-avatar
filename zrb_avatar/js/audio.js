@@ -3,182 +3,23 @@
 // down, at whatever rate she happened to be made at. Her voice is one page's at a time: the page
 // whose voice button was pressed holds it (`press`), and the pages that are not that one are told
 // so (`speakerIs`) and stop asking.
-//
-// Nothing here starts on load. A microphone, an AudioContext and a sound are all held back until the
-// page has been touched, and a refusal reads as a broken page rather than as a browser doing its
-// job: startMic() and startEars() belong to a gesture — a key on the existing page (`main.js`), or a
-// button on one that has a button. A page that calls neither makes no sound and hears none, and
-// nothing about it breaks.
-//
-// Both worklets are in this file as text. `addModule` takes a URL, and a Blob is a URL a page can
-// make out of what it already has: the processor then sits beside the code that feeds it, rather
-// than in a file of its own for the server to serve.
-//
-// The microphone, decimated to the one format the server takes. A browser runs its audio graph at
-// 48 kHz whatever the device does, so one output sample is the mean of the input samples inside it —
-// a box filter, the cheapest low-pass that is not simply picking every third sample. Good enough for
-// speech at 16 kHz, and it is what keeps this a page rather than a resampler.
-const CAPTURE = `
-class Capture extends AudioWorkletProcessor {
-  constructor({ processorOptions }) {
-    super();
-    this.step = processorOptions.step; // input samples per output sample: 3 for a 48 kHz graph
-    this.size = processorOptions.block; // output samples held before one message
-    this.pcm = new Int16Array(this.size);
-    this.have = 0;
-    this.want = 0; // input samples counted into the next output sample
-    this.sum = 0;
-    this.count = 0;
-  }
-  process(inputs) {
-    const input = inputs[0][0];
-    if (!input) return true; // no microphone this block: silence, not a crash
-    for (let i = 0; i < input.length; i++) {
-      this.sum += input[i];
-      this.count++;
-      this.want++;
-      if (this.want < this.step) continue;
-      this.want -= this.step;
-      this.push();
-    }
-    return true;
-  }
-  push() {
-    const mean = Math.max(-1, Math.min(1, this.sum / this.count));
-    this.pcm[this.have++] = Math.round(mean * 32767);
-    this.sum = 0;
-    this.count = 0;
-    if (this.have < this.size) return;
-    this.port.postMessage(this.pcm.slice());
-    this.have = 0;
-  }
-}
-registerProcessor('zrb-capture', Capture);
-`;
-
-// Her voice on its way out: a ring these messages fill and process() reads, read at the stream's own
-// rate — `step` is the stream's rate against this graph's, so a browser that will not run its graph
-// at 22 kHz still plays 22 kHz audio at the right pitch. It starts once it holds the target, and
-// stops again when it runs dry, so an uneven connection is a pause rather than a rattle.
-const PLAY = `
-class Play extends AudioWorkletProcessor {
-  constructor({ processorOptions }) {
-    super();
-    this.step = processorOptions.step;
-    this.target = processorOptions.target; // samples held before the first sound
-    this.most = processorOptions.most; // samples allowed to wait, past which the oldest goes
-    this.ring = new Float32Array(processorOptions.ring);
-    this.write = 0; // samples ever written
-    this.read = 0; // fractional, so step is not rounded to a whole sample
-    this.on = false;
-    this.port.onmessage = ({ data }) => {
-      if (data.clear) return this.clear();
-      if (data.pcm) return this.fill(data.pcm);
-      if (data.step) this.step = data.step;
-    };
-  }
-  fill(pcm) {
-    const size = this.ring.length;
-    // Wait already more than the cap and the oldest of it goes: that much is audio from before now,
-    // and hearing it late is worse than losing it -- the rule the server's queues follow. The block
-    // arriving is never cut for being long, because its words are hers; only one longer than the
-    // whole ring, which no sentence's block is, keeps just its end.
-    if (this.write - this.read > this.most) this.read = this.write - this.most;
-    for (let i = Math.max(0, pcm.length - size); i < pcm.length; i++) this.ring[this.write++ % size] = pcm[i] / 32768;
-  }
-  clear() {
-    this.read = this.write;
-    this.on = false;
-  }
-  process(_, outputs) {
-    const out = outputs[0][0];
-    if (!out) return true;
-    const size = this.ring.length;
-    if (!this.on && this.write - this.read >= this.target) this.on = true;
-    for (let i = 0; i < out.length; i++) {
-      if (!this.on) { out[i] = 0; continue; }
-      const at = Math.floor(this.read), f = this.read - at;
-      const a = this.ring[at % size], next = at + 1;
-      out[i] = a + ((next < this.write ? this.ring[next % size] : a) - a) * f;
-      this.read += this.step;
-      if (this.read < this.write) continue;
-      // Dry: the rest of this block is silence, and the target has to be reached again before
-      // another sample plays.
-      this.read = this.write;
-      this.on = false;
-    }
-    return true;
-  }
-}
-registerProcessor('zrb-play', Play);
-`;
-
-// What POST /audio takes (audio.py's INBOUND_RATE), and refuses with a 415 otherwise: audio at
-// another rate is noise to every speech-to-text backend, so there is nothing here to negotiate.
-const RATE = 16000;
-// Seconds of the microphone per message. The server's queue holds two seconds and drops the oldest,
-// so long blocks buy a reader slack and short ones buy dictation latency; a tenth of a second is
-// what the fallback posts, and a fair size to stream in too.
-const BLOCK = 0.1;
-// Seconds her voice is held before the speaker starts, and the most it may wait behind her once it
-// has started. A tenth of a second absorbs a jittery connection without being heard as a delay; past
-// half a second what is waiting is late enough to give up.
-const TARGET = 0.1, LATE = 0.5;
-// Seconds of silence sent as the microphone closes. A pressed button ends an utterance that a held
-// button started, and zrb's cutter only knows that from quiet blocks: it needs a second of them
-// (LLM_DICTATION_SILENCE), while a page that simply stops posting offers the server's own ping — one
-// 20 ms frame every fifteen seconds — so the utterance would close on `max_utterance` half a minute
-// later, or after two and a half minutes of pings. So the release is said as silence, which is what a
-// microphone on this machine would have handed over.
-const CLOSING = 1.5;
-// Seconds the ring holds. Well past LATE, because a block zrb's player hands over whole is never cut
-// for being long: a second of it is a second of her, and dropping its start loses words.
-const RING = 4;
-const RETRY = 1000; // ms before the out stream is asked for again after it failed
-const AHEAD = 2; // fallback posts allowed on their way; past this the past is dropped, not queued
-
-const HEADERS = { 'Content-Type': 'application/octet-stream', 'X-Sample-Rate': String(RATE), 'X-Channels': '1' };
-const wait = ms => new Promise(done => setTimeout(done, ms));
-const workletUrl = source => URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
-let captureUrl, playUrl; // made the first time a worklet is needed: a Blob at load is a Blob nobody uses
-
-// Whether this browser will send a body it has no length for. `duplex: "half"` is what says yes, and
-// one that does not know the word throws here rather than at the POST — which is worth asking before
-// the microphone opens, since the answer decides how it is sent.
-function streamsBody() {
-  try {
-    return new Request('/audio', { method: 'POST', body: new ReadableStream(), duplex: 'half' }).duplex === 'half';
-  } catch {
-    return false;
-  }
-}
-
-// A block of the stream as samples, and the byte a read cut in half kept back for the next one: the
-// out stream is 16-bit little-endian, and a network chunk knows nothing about frames.
-function samples(bytes, rest) {
-  const all = new Uint8Array(rest.length + bytes.length);
-  all.set(rest);
-  all.set(bytes, rest.length);
-  const even = all.length & ~1, view = new DataView(all.buffer, 0, even), pcm = new Int16Array(even >> 1);
-  for (let i = 0; i < pcm.length; i++) pcm[i] = view.getInt16(i * 2, true);
-  return [pcm, all.subarray(even)];
-}
-
-// A graph at `rate` where the browser has one, and at its own where it does not — the worklets carry
-// the difference as a step, so both play and record correctly. Resumed because a context made
-// without a gesture waits for ever. The microphone's graph is made this way, after the browser has
-// said who may have one; the speaker's is not, because its graph has to exist inside the gesture
-// rather than after an await (see contextNow).
-async function contextAt(rate) {
-  let context;
-  try {
-    context = new AudioContext(rate ? { sampleRate: rate } : undefined);
-  } catch {
-    context = new AudioContext();
-  }
-  await context.resume().catch(() => {});
-  return context;
-}
+import {
+  AHEAD,
+  BLOCK,
+  CLOSING,
+  HEADERS,
+  LATE,
+  RATE,
+  RETRY,
+  RING,
+  TARGET,
+  captureWorkletUrl,
+  contextAt,
+  playWorkletUrl,
+  samples,
+  streamsBody,
+  wait,
+} from './audio_worklets.js';
 
 // `onState({mic, starting, ears, elsewhere, blocked, error})` on every change of either switch and on
 // every refusal, so a page can show what happened without asking; it may be left out. `page` is this
@@ -338,7 +179,7 @@ export function createAudio({ onState, page = '' } = {}) {
       if (superseded()) return release(); // a press took over while the browser was asking
       context = await contextAt(RATE);
       if (superseded()) return release();
-      await context.audioWorklet.addModule((captureUrl ??= workletUrl(CAPTURE)));
+      await context.audioWorklet.addModule(captureWorkletUrl());
       if (superseded()) return release();
       // Before the graph runs: the blocks it starts sending need somewhere to go.
       openPost();
@@ -423,7 +264,7 @@ export function createAudio({ onState, page = '' } = {}) {
     }
     const context = earsContext;
     if (!context) return null; // stopped before the module was asked for: nothing to play into
-    await context.audioWorklet.addModule((playUrl ??= workletUrl(PLAY)));
+    await context.audioWorklet.addModule(playWorkletUrl());
     // Stopping is not something a pending load can undo. The graph above is that press's, and
     // stopEars has closed it and cleared the field by now, so a node made here would be one nobody
     // owns: never closed, still holding this device's audio session, and still fed the next
