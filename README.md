@@ -448,8 +448,10 @@ do not commit or share them.
   cancelled the start.
   Her voice has its own button beside it: the first press is the gesture a browser wants before any
   sound at all, and it then stays on until you turn it off — tapping the talk button never turns it
-  back on, so a muted window stays muted. The window also always shows what she is doing, and the
-  buttons for the camera and the screen's own light.
+  back on, so a muted window stays muted. Her voice is one page's at a time, so the same press takes
+  her from the page that had her, and that page's row reads `voice elsewhere`: its stream ended, and
+  no hand turned it off. The window also always shows what she is doing, and the buttons for the
+  camera and the screen's own light.
 - **Keys**: click the window first, then press — a browser gives no microphone and makes no sound
   until the page has been touched, and a key pressed into a window that never had focus is not
   heard at all. The page lists these keys along its bottom edge. The camera's angle is remembered, and
@@ -463,7 +465,7 @@ do not commit or share them.
 | --- | --- |
 | `m` | Microphone and speaker at once: zrb hears this device, and her voice comes out of it. Again turns both off. |
 | *talk* | The talk button: the microphone, opened by one tap and ended by the next. Her voice is not touched by it. On a page it lies along the foot with the others, in the window they are stacked beside her feet. |
-| *voice* | The button beside it: her voice on or off. The press is the gesture a browser wants before any sound at all; after that it stays on until you turn it off. The choice is remembered, so a window that reloads, or one opened tomorrow, comes back with it: the desktop window starts the sound unasked, and a page in a browser that will not run sound without a press reads `tap for voice` until the next tap. |
+| *voice* | The button beside it: her voice on or off on this page. Her voice is one page's at a time, so a press here takes her from the page that had her, whose row then reads `voice elsewhere`. The press is the gesture a browser wants before any sound at all; after that it stays on until you turn it off. The choice is remembered, so a window that reloads, or one opened tomorrow, comes back with it: the desktop window starts the sound unasked, and a page in a browser that will not run sound without a press reads `tap for voice` until the next tap. |
 | `c` | Allow this page's camera, so zrb can ask for a photo by name (`/photo phone-back`, `zrb-avatar frame`). The hint then reads how many cameras it found: the press is a grant, not a stream. It is also the camera button, on the page and in the window, and a second press there takes the names back. A camera the browser still grants is offered again after a reload; one a hand took back stays taken back, per device — the phone and the laptop each keep their own. |
 | `c` | Allow this page's camera, so zrb can ask for a photo by name (`/photo phone-back`, `zrb-avatar frame`). The hint then reads how many cameras it found: the press is a grant, not a stream. It is also the camera button, on the page and in the window, and a second press there takes the names back. A camera the browser still grants is offered again after a reload; one taken back stays taken back. |
 | *type* | A page's box along its bottom edge: a line typed there is a message to zrb, sent with Enter, and it arrives as a turn. It is a textarea, so a long thought wraps; Shift+Enter is a newline. It is how a phone talks to her with no terminal in reach. |
@@ -646,6 +648,18 @@ track with the screen. Nothing is pressed on the way back: the switches were nev
 that, zrb went on reading a route nothing was feeding — a live, quiet microphone — until the page was
 reloaded (measured on a phone, 2026-11-28).
 
+Her voice is one page's at a time, and the page that takes it is the page whose `voice` button was
+pressed. A laptop can play her while the phone sits quiet; a press on the phone moves her there, and
+the laptop's row reads `voice elsewhere` rather than `voice off`, because no hand turned it off — its
+stream has ended, and it is not asking for another. That last half is the whole reason the pages are
+told: a stream that ends is a stream a page asks for again, so a page left to find out by itself
+would take her voice straight back from the page whose button was just pressed, and the two would
+trade her. What the page that lost her had not played yet goes to the page that took her, so a
+sentence moves with her instead of stopping in its middle. A page whose own stream ended and asked
+again has what was said meanwhile waiting for it, so a screen waking up does not lose the rest of a
+sentence. And a new sample rate ends her stream; the page that had it connects again and reads the
+rate she is being made at, rather than playing the sentence at the old pitch.
+
 Two pages can be open at once — the laptop and the phone — and each one keeps its own camera names:
 a photo is asked of the page that named the camera, and a page that answers "I have no such camera"
 cannot become the answer while the page that does have one is still taking the photo. When both
@@ -698,6 +712,11 @@ button keeps its place in the row and says why in its own label
 knowing: the page cannot start zrb listening by itself — that is `/handsfree` in the chat, or zrb's own
 push-to-talk — and a reader that has just gone is noticed at the next silence frame, so `listening`
 can be up to fifteen seconds late turning off.
+
+Whose her voice is reaches every open page too:
+`{"type": "speaker", "page": "<id>"}`, sent when it changes and with an empty `page` when it is let
+go. It is that event, and not the end of a stream, that tells a page it has been displaced — a stream
+that ends is otherwise a stream to ask for again.
 
 A capture that names no device is this machine's camera even so — the presence photo at
 `zrb_init.py:504` is taken that way — and only a named one is asked of the page, as in

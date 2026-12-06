@@ -384,6 +384,7 @@ function rememberVoice(on) {
 // of them must not undo what another said.
 let ownAudio = { mic: false, starting: false, ears: false, blocked: false, error: '' };
 const audio = createAudio({
+  page: pageId, // the name this page gives the server, so her voice is kept for this page alone
   // Said on the status line, where a model that will not load says its piece: a microphone the
   // browser refused has to look like a refusal, not like a switch that does nothing.
   onState: now => {
@@ -430,6 +431,9 @@ function paintButtons() {
     voiceIcon.textContent = sounding ? '🔊' : '🔇'; // the icon says it before the word does
     voiceLabel.textContent = voiceError ? 'refused'
       : ownAudio.blocked ? 'tap for voice'
+      // Her voice is another page's: this page is silent because a hand pressed it there, which is
+      // not this page's mute and must not read as one (see `speakerIs` in audio.js).
+      : ownAudio.elsewhere ? 'voice elsewhere'
       : sounding ? 'voice on' : 'voice off';
   }
   if (lensButton) {
@@ -1105,6 +1109,11 @@ function onEvent({ data }) {
     autonomy = { ...autonomy, ...msg.value };
     her?.blush.set(shy && autonomy.blush);
     followState();
+  } else if (msg.type === 'speaker') {
+    // Whose her voice is: one page's at a time, said whenever it changes and when it is let go. The
+    // page that is named is already hearing her and does nothing; every other one stops, and its row
+    // says why, because its own stream ending would otherwise look like a stream to ask for again.
+    audio.speakerIs(typeof msg.page === 'string' ? msg.page : '');
   } else if (msg.type === 'voice') {
     // What zrb can do with this page, and whether it can do it now. Applied at once, because the
     // button is the only thing that says whether a press would be heard, and a page whose zrb just
