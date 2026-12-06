@@ -230,18 +230,44 @@ def _swap_inbound() -> "Channel":
     return _inbound
 
 
-def start_reading_outbound(page_id: str) -> tuple["Channel", int]:
-    """Give her voice to *page_id*: its channel, and the rate it is made at.
+def claim_outbound(page_id: str) -> None:
+    """*page_id* has pressed its voice button: her voice is this page's from now on.
 
-    One page has her voice at a time. A page takes it when it asks for it, which is a press of its
-    own voice button -- or its own re-ask after the stream it had ended -- and the page that had it
-    is displaced: its channel is closed, so its response ends rather than being left to a read
-    timeout. The page that lost her is told whose voice it is now (`server.py` broadcasts it),
-    because a page whose response ends asks again, and asking is the only way to take her back.
+    Ownership moves here and nowhere else. A stream asking for her voice is served only the page
+    that already holds it (`start_reading_outbound`), because the page that has just lost her asks
+    again the moment its response ends -- that is the one thing its pump otherwise does -- so a
+    stream that could take her would hand her straight back to the page a hand just displaced. The
+    press is the claim; a reload is not one, and neither is the re-ask a rate change or a woken
+    screen brings (Go, 2026-12-06: her voice comes back by pressing its button, not by loading a
+    page).
 
-    Ownership moves here and nowhere else, so a rate change does not move it: `put_outbound` ends
-    the channel and empties it, the page that holds her voice asks again for the rate this sentence
-    is made at, and is served it -- still the one whose voice it is.
+    The channel the displaced page was reading is closed rather than left to its read timeout, and
+    what it had not played comes over to the page taking it: the rest of a sentence is hers to
+    finish, wherever it is being heard from.
+    """
+    global _outbound, _outbound_owner
+    with _channels_lock:
+        if _outbound_owner == page_id:
+            return  # already this page's: a second press changes nothing about the stream it reads
+        if _outbound is not None:
+            for block in _outbound.drain():
+                _waiting_outbound.put(block)
+            _outbound.close()  # whoever had it is over: told now, not at a read timeout
+            _outbound = None
+        _outbound_owner = page_id
+
+
+def start_reading_outbound(page_id: str) -> tuple["Channel", int] | None:
+    """Her voice's stream for *page_id*, or None when she is not that page's to read.
+
+    A page opens this stream with every one of its asks -- its press, its re-ask after a rate
+    change, its re-ask after a screen woke -- and only the page that holds her voice is served.
+    The claim is `claim_outbound`, and it is a press: a stream that could take her would give her
+    back to whichever page asked next, which is exactly the page that has just lost her.
+
+    A rate change does not move her voice either: `put_outbound` ends the channel and empties it,
+    the page that holds her voice asks again for the rate this sentence is made at, and is served
+    it -- still the one whose voice it is.
 
     The two come out together because the page learns its rate from the response's headers, and a
     rate read apart from the channel it belongs to is a sentence played at the wrong pitch. One lock,
@@ -252,8 +278,10 @@ def start_reading_outbound(page_id: str) -> tuple["Channel", int]:
     stopped, and a page that takes her voice mid-sentence hears the rest of it. A stream that ended
     left its own leftover in `_waiting_outbound`, and that comes over first, since it is older.
     """
-    global _outbound, _outbound_owner, _waiting_outbound
+    global _outbound, _waiting_outbound
     with _channels_lock:
+        if _outbound_owner != page_id:
+            return None  # asking is not taking: whoever holds her keeps her until a hand presses
         rate = _outbound_format["rate"] or DEFAULT_OUTBOUND_RATE
         channel = _new_channel(rate)
         for block in _waiting_outbound.drain():
@@ -264,32 +292,58 @@ def start_reading_outbound(page_id: str) -> tuple["Channel", int]:
                 channel.put(block)
             _outbound.close()  # whoever had it is over: told now, not at the end of a read timeout
         _outbound = channel
-        _outbound_owner = page_id
         return channel, rate
 
 
 def end_reading_outbound(page_id: str, channel: "Channel") -> None:
     """The out stream of *page_id* has ended, however it ended.
 
-    Called from the route's `finally`, so a stream that failed to write lets her voice go as surely
-    as one that was closed. The channel is the one this stream was handed, because a page that asked
-    again -- or one that took her voice from this page -- has a newer channel by then, and the end of
-    an older one is not the end of hers: only a channel that is still the one serving her releases
-    the voice, or the end of a displaced page's stream would unregister the page that holds it now.
+    Called from the route's `finally`, so a stream that failed to write carries back what it had not
+    played as surely as one that was closed. The channel is the one this stream was handed, because a
+    page that asked again -- or one that took her voice from this page -- has a newer channel by
+    then, and the end of an older one is not the end of hers: only a channel that is still the one
+    serving her has anything to hand over.
+
+    Her voice does not end with the stream. A response ends for reasons that are not a decision -- a
+    screen locking, a network's moment, the rate a new sentence is made at -- and each of those is
+    followed by the same page asking again a moment later, so the page keeps her until a hand presses
+    (`release_outbound`) or the page itself goes (the server lets her go when a page's event stream
+    ends). That is the other half of Go's rule of 2026-12-06: a reload claims nothing, and a stream
+    that merely ended took nothing away.
 
     What it had not played goes back to `_waiting_outbound`, for the page that asks again: a screen
     waking is the usual case, and it asks within milliseconds. A rate change does not come here with
     anything to return -- `put_outbound` has already closed and emptied the channel, because a block
     of the old rate plays wrong.
     """
-    global _outbound, _outbound_owner
+    global _outbound
     with _channels_lock:
         if _outbound is not channel:
             return
         _outbound = None
-        _outbound_owner = None
         for block in channel.drain():
             _waiting_outbound.put(block)
+
+
+def release_outbound(page_id: str) -> bool:
+    """*page_id* has let her voice go: its button was pressed off, or the page itself is gone.
+
+    False when her voice was not this page's to let go -- a displaced page's stream ends too, and
+    says nothing about whose she is.
+
+    What the page had not played is dropped rather than handed over: nobody asked for the rest of
+    that sentence next, and a page that presses for her voice should hear what is said from then on,
+    not the fragment a page that closed its tab was in the middle of.
+    """
+    global _outbound, _outbound_owner
+    with _channels_lock:
+        if _outbound_owner != page_id:
+            return False
+        if _outbound is not None:
+            _outbound.close()  # the stream is told now, rather than at the end of a read timeout
+            _outbound = None
+        _outbound_owner = None
+        return True
 
 
 def outbound_owner() -> str | None:

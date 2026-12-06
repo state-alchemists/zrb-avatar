@@ -1365,12 +1365,11 @@ def _tell_pages_voice() -> None:
 def _tell_pages_speaker() -> None:
     """Tell every page whose her voice is, when that has changed.
 
-    One page plays her at a time (`audio.start_reading_outbound` takes the voice from whoever had
-    it), and the page that lost it has to be told rather than left to find out: what a page does
-    when its own response ends is ask again, and asking is taking -- so a page told nothing would
-    take her voice straight back from the page whose button was just pressed, and the two would
-    trade her. Sent when it changes and when it is let go (`page` empty); the page that is named
-    does nothing, because it is already the one hearing her.
+    One page plays her at a time (`audio.claim_outbound` takes the voice from whoever had it), and
+    the page that lost it has to be told rather than left to find out: what a page does when its own
+    response ends is ask again, and asking is served only to the page that holds her -- so a page
+    with her voice taken still ends its ask at once. Sent when it changes and when it is let go
+    (`page` empty); the page that is named does nothing, because it is already the one hearing her.
     """
     with _lock:
         owner = audio.outbound_owner()
@@ -1575,10 +1574,15 @@ def _replay(client: queue.Queue, chosen: str | None) -> None:
     choice = pending_choice()
     if choice:
         client.put(json.dumps(choice))
+    # Whose her voice is, so a page that opens while another one has her does not read "voice off"
+    # as though nobody did (review of #53): what it missed is that the voice is somewhere else, and
+    # the row it paints says where. Read once, since the lock is taken for it.
+    speaker = audio.outbound_owner()
     for message in (
         _music if _music["value"] else None,
         _model if chosen else None,
         _pose or None,
+        {"type": "speaker", "page": speaker} if speaker else None,
     ):
         if message:
             client.put(json.dumps(message))
@@ -1957,6 +1961,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._take_audio()
         if self.path == "/say":  # what zrb's speech player made
             return self._take_speech()
+        if self.path == "/voice":  # the page pressed its voice button
+            return self._claim_voice()
         if self.path == "/text":  # one line typed on the page
             return self._take_text()
         if self.path.startswith("/snapshot?"):
@@ -2347,16 +2353,60 @@ class Handler(BaseHTTPRequestHandler):
             audio.end_reading("in")
             _tell_pages_voice()  # whatever ended the route, nothing is reading now
 
+    def _claim_voice(self):
+        """The page pressed its voice button: her voice is this page's, or not any more.
+
+        A request of its own rather than the stream, because the stream is asked for again whenever
+        it ends -- a rate change, a woken screen, a page that was displaced -- and asking must not
+        take her back from the hand that just pressed (review of #53). So a press claims, a press off
+        lets go, and a page that merely reloads does neither: it hears her when somebody presses, not
+        when it loads (Go, 2026-12-06).
+
+        Only a page that is here can claim. The id decides whose stream is served and whose is
+        ended, and an id with nothing behind it would be a name held for a caller that invented it.
+        """
+        asked = self._claim_request()
+        if asked is None:
+            return
+        page, on = asked
+        if not _is_page_here(page):
+            return self.send_error(
+                503,
+                _status_reason("a page holds an event stream before it can press for her voice"),
+            )
+        if on:
+            audio.claim_outbound(page)
+        else:
+            audio.release_outbound(page)  # False when it was not this page's: nothing to tell
+        _tell_pages_speaker()  # the page that lost her -- or every page, if she was let go
+        self.send_response(204)
+        self.end_headers()
+
+    def _claim_request(self) -> tuple[str, bool] | None:
+        """The page and direction a claim asked for, or None when the request said nothing usable."""
+        size = self._length(MAX_EVENT_BYTES)
+        if size is None:
+            return None
+        try:
+            claim = json.loads(self.rfile.read(size))
+        except ValueError:
+            self.send_error(400, _status_reason("a claim is JSON"))
+            return None
+        page = claim.get("page") if isinstance(claim, dict) else None
+        if not isinstance(page, str) or not page:
+            self.send_error(400, _status_reason("a claim names the page that pressed"))
+            return None
+        return page, claim.get("on", True) is not False
+
     def _relay_speech_to_page(self):
         """What zrb said, as one long response of raw frames, at the rate the headers name.
 
-        The page asking takes her voice, by the id it gave at `/events?page=<id>`: one page plays her
-        at a time (`audio.start_reading_outbound`), so the page whose voice button was just pressed
-        is the page that hears her, and the page that had her is left with its response ended. The
-        pages are then told whose she is (`_tell_pages_speaker`), because a page whose response ends
-        asks again, and asking is taking -- told nothing, the page that was displaced would take her
-        straight back from the hand that just pressed. This response ending is what the voice button
-        does, and the `finally` releases her voice with it.
+        Only the page that holds her voice is served: one page plays her at a time
+        (`audio.claim_outbound`), and the claim is a press of that page's voice button rather than
+        the opening of this stream. A page whose stream ends asks again at once -- that is the one
+        thing its pump otherwise does -- so a stream that could take her would hand her straight
+        back to the page whose voice a hand had just taken away. The page that lost her is told
+        instead (`_tell_pages_speaker`), and its row says where her voice went.
 
         The channel and the rate are taken in one step, because the page configures itself from that
         header: a sentence made at another rate ends the stream, and a rate read separately from the
@@ -2378,7 +2428,12 @@ class Handler(BaseHTTPRequestHandler):
                 503,
                 _status_reason("a page holds an event stream before it can hear her voice"),
             )
-        channel, rate = audio.start_reading_outbound(page)
+        stream = audio.start_reading_outbound(page)
+        if stream is None:
+            # Asking is not taking (review of #53): a page that is here but does not hold her voice
+            # is answered rather than served, and the `speaker` event names the page that does.
+            return self.send_error(409, _status_reason("voice elsewhere"))
+        channel, rate = stream
         _tell_pages_speaker()  # whoever had her a moment ago is told, and stops asking
         try:
             self.send_response(200)
@@ -2468,6 +2523,7 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             pass
         finally:
+            let_go = False
             with _lock:
                 _clients.discard(client)
                 _showing.pop(client, None)
@@ -2477,6 +2533,11 @@ class Handler(BaseHTTPRequestHandler):
                 gone = page is not None and page not in _page_ids.values()
             if page is not None and gone:
                 forget_page_cameras(page)  # its cameras went with it
+                # And her voice, if this page was the one holding it: a tab that closed is not a
+                # page that pressed off, but neither is it a page anybody can hear her through.
+                let_go = audio.release_outbound(page)
+            if let_go:
+                _tell_pages_speaker()  # nobody has her voice now, said outside `_lock`
 
     def log_message(self, format, *args):
         pass
