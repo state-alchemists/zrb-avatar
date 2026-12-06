@@ -323,10 +323,7 @@ _cameras_lock = threading.Lock()
 # word from zrb and cannot go stale. `said` is the last thing the pages were told, so each change
 # reaches them once; the two values themselves are the answer a connecting page gets.
 _voice: dict = {"remote": False, "name": "", "said": None}
-# Whose her voice is, as the pages were last told (`audio.outbound_owner`): one page's, because one
-# page plays her at a time, and None when it is nobody's. `said` keeps the last answer given, so a
-# change reaches the pages once -- and `None` is a real answer here, since letting her voice go is a
-# change like any other.
+# Her voice's owner, as the pages were last told; `said` keeps a change from being sent twice.
 _speaker: dict = {"said": None}
 # The conversation, as words: what the user sent and what she answered, in order, capped at
 # `TRANSCRIPT_MESSAGES`. zrb's side sends each turn as `{"type": "message", "role": ..., "text": ...}`;
@@ -1592,9 +1589,7 @@ def _replay(client: queue.Queue, chosen: str | None) -> None:
     choice = pending_choice()
     if choice:
         client.put(json.dumps(choice))
-    # Whose her voice is, so a page that opens while another one has her does not read "voice off"
-    # as though nobody did (review of #53): what it missed is that the voice is somewhere else, and
-    # the row it paints says where. Read once, since the lock is taken for it.
+    # So a page that opens while another one has her does not read "voice off" as nobody's.
     speaker = audio.outbound_owner()
     for message in (
         _music if _music["value"] else None,
@@ -2394,7 +2389,18 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if on:
-            audio.claim_outbound(page)
+            # Held across the claim, so a page cannot leave between the check above and this line:
+            # that left her voice with a page whose stream was gone, and nobody to let her go.
+            with _lock:
+                if page in _page_ids.values():
+                    audio.claim_outbound(page)
+                else:
+                    return self.send_error(
+                        503,
+                        _status_reason(
+                            "a page holds an event stream before it can press for her voice"
+                        ),
+                    )
         else:
             audio.release_outbound(page)  # False when it was not this page's: nothing to tell
         _tell_pages_speaker()  # the page that lost her -- or every page, if she was let go
@@ -2450,9 +2456,7 @@ class Handler(BaseHTTPRequestHandler):
             )
         stream = audio.start_reading_outbound(page)
         if stream is None:
-            # Asking is not taking (review of #53): a page that is here but does not hold her voice
-            # is answered rather than served, and the `speaker` event names the page that does.
-            return self.send_error(409, _status_reason("voice elsewhere"))
+            return self.send_error(409, _status_reason("voice elsewhere"))  # asking is not taking
         channel, rate = stream
         _tell_pages_speaker()  # whoever had her a moment ago is told, and stops asking
         try:
@@ -2566,13 +2570,10 @@ class Handler(BaseHTTPRequestHandler):
                 # stream of its own is still open.
                 gone = page is not None and page not in _page_ids.values()
                 if gone:
-                    # The id is new on the next load, so its presses are not this page's any more.
-                    _last_presses.pop(page, None)
+                    _last_presses.pop(page, None)  # a new load gets a new token, and its own press
             if page is not None and gone:
                 forget_page_cameras(page)  # its cameras went with it
-                # And her voice, if this page was the one holding it: a tab that closed is not a
-                # page that pressed off, but neither is it a page anybody can hear her through.
-                let_go = audio.release_outbound(page)
+                let_go = audio.release_outbound(page)  # and her voice, if it was this page's
             if let_go:
                 _tell_pages_speaker()  # nobody has her voice now, said outside `_lock`
 

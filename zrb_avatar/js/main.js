@@ -368,11 +368,7 @@ const controlsRow = document.getElementById('controls'); // that row, placed bes
 // answer it first saw. The name is part of the same event because `LLM_ASSISTANT_NAME` is under
 // `/set` as well.
 let reach = { remote: false, listening: false, name: '' };
-// Her voice is not remembered: a page that reloads comes back silent, and that is the point -- the
-// press is what takes her voice (`pump` claims it, `/voice`), so a load that started her ears would
-// be a claim nobody made, and it would take her from the page a hand had just pressed. The page still
-// reloads itself when the face server comes back; the row then says "voice off" until a press, which
-// is true (Go, 2026-12-06).
+// Her voice is not remembered: a page that reloads comes back silent until a press (Go, 2026-12-06).
 // What this page's own audio last said (see `onState`), read by `paintButtons`, which is the one place
 // the buttons are painted: a refusal, zrb's reach and a camera's grant all change that row, and each
 // of them must not undo what another said.
@@ -685,10 +681,8 @@ if (lensButton) {
 // see and choose — a mute the next press quietly undid would be no mute.
 if (voiceButton) {
   voiceButton.addEventListener('click', () => {
-    // The one press that is not a toggle: a graph the browser is holding is waiting for exactly this,
-    // and asking again inside the gesture builds the graph a press's own way, which is the arrangement
-    // measured to work where a bare `resume()` was not (see `wake`). The press claims her voice on its
-    // way back in, as every press does.
+    // A blocked graph is waiting for this gesture, and asking again inside it rebuilds the graph the
+    // way a press does (see `wake`). The press claims her voice on the way back in.
     if (audio.hearing && audio.blocked) {
       audio.stopEars();
       return audio.startEars();
@@ -1099,9 +1093,7 @@ function onEvent({ data }) {
     her?.blush.set(shy && autonomy.blush);
     followState();
   } else if (msg.type === 'speaker') {
-    // Whose her voice is: one page's at a time, said whenever it changes and when it is let go. The
-    // page that is named is already hearing her and does nothing; every other one stops, and its row
-    // says why, because its own stream ending would otherwise look like a stream to ask for again.
+    // One page's voice: the page named is already hearing her, every other one stops and says why.
     audio.speakerIs(typeof msg.page === 'string' ? msg.page : '');
   } else if (msg.type === 'voice') {
     // What zrb can do with this page, and whether it can do it now. Applied at once, because the
@@ -1124,9 +1116,7 @@ function onEvent({ data }) {
     if (!reach.remote && audio.hearing) audio.stopEars();
     if (!reach.listening && audio.listening) audio.stopMic();
     if (!reach.remote && pageCamera.names.length) pageCamera.release();
-    // And nothing is started here: her voice is claimed by a press and not by a page's arrival, so a
-    // page that reloads or reconnects comes back silent until somebody presses (`pump` makes the
-    // claim). The row says "voice off" meanwhile, which is true of this page.
+    // Nothing is started here: her voice is claimed by a press, so a reload comes back silent.
     paintButtons();
   } else if (msg.type === 'emotion' && msg.source !== 'user' && autonomy.emotion) {
     // Hers only: she answers the user's tone in her reply, which carries its own emotion.
@@ -1137,8 +1127,7 @@ function onEvent({ data }) {
 // The server's events, telling it which model we show (so a new model reconnects). Losing it
 // means face.py restarted: reload to pick up new models, animations and code.
 //
-// The reconnect is this page's own rather than the `EventSource`'s: the id above is this page's own
-// token, so the retry needs nothing it does not already hold, and the one second is this page's.
+// The reconnect is this page's own: the id above is its own token, so the retry needs nothing more.
 let eventsLost = false;
 function connect(name) {
   events?.close();

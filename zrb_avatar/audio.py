@@ -149,19 +149,12 @@ def _new_channel(rate: int) -> Channel:
 
 _channels_lock = threading.Lock()
 
-# The page's microphone: one channel, one reader, and a new reader replaces the last. Dictation wants
-# one stream, so this is the one direction that is not kept per page.
+# The page's microphone: one channel, one reader. Dictation takes one stream, so not per page.
 _inbound: "Channel" = _new_channel(INBOUND_RATE)
-# Her voice: one channel, and the page that holds it. Which page that is changes only when a page
-# asks for it (`start_reading_outbound`), by the id it gave at /events?page=<id> -- the same id its
-# camera report carries, because a page already has one name here and a second one would be a second
-# thing to keep in step. A rate change does not move it: the channel is ended and the one page that
-# had it is served again, at the new rate. `None` when no page holds her voice.
+# Her voice: one channel and the page that holds it. `None` when no page does.
 _outbound: "Channel | None" = None
 _outbound_owner: str | None = None
-# What is said while no page is reading it. A stream that ended -- because the page asked again after
-# its screen woke, or because a new rate ended it -- leaves the page a moment before it is reading
-# again, and the speech made in that moment must not go with the reader that left.
+# What is said while no page is reading it: a stream that ended leaves a moment before the next reads.
 _waiting_outbound: "Channel" = _new_channel(DEFAULT_OUTBOUND_RATE)
 # The rate the last sentence was made at, and the lock that makes reading and writing it one step.
 # None until zrb's speech has said something on this run.
@@ -328,12 +321,7 @@ def end_reading_outbound(page_id: str, channel: "Channel") -> None:
 def release_outbound(page_id: str) -> bool:
     """*page_id* has let her voice go: its button was pressed off, or the page itself is gone.
 
-    False when her voice was not this page's to let go -- a displaced page's stream ends too, and
-    says nothing about whose she is.
-
-    What the page had not played is dropped rather than handed over: nobody asked for the rest of
-    that sentence next, and a page that presses for her voice should hear what is said from then on,
-    not the fragment a page that closed its tab was in the middle of.
+    False when her voice was not this page's to let go. What the page had not played is dropped.
     """
     global _outbound, _outbound_owner
     with _channels_lock:
@@ -342,9 +330,7 @@ def release_outbound(page_id: str) -> bool:
         if _outbound is not None:
             _outbound.close()  # the stream is told now, rather than at the end of a read timeout
             _outbound = None
-        # And what a stream that ended had handed back: those frames are the end of this page's
-        # sentence, and the page that presses next was not there for it. Left in place, they would be
-        # drained into the next page's stream as hers (review of #53).
+        # What a stream that ended handed back would otherwise play in the next page's stream.
         _waiting_outbound.drain()
         _outbound_owner = None
         return True
@@ -374,19 +360,13 @@ def take_inbound(timeout: float) -> bytes | None:
 def put_outbound(pcm: bytes, rate: int) -> None:
     """One block of what zrb made, and the rate it was made at, for the page that has her voice.
 
-    A new rate ends that page's stream. The page learns its rate from the response's headers, so a
-    sentence at another rate cannot go into the stream already open: the stream ends, the page asks
-    again, and reads the rate with it. Ending it here rather than as the stream writes is what keeps
-    the first block of the new sentence -- a writer that noticed the change on its way out would have
-    to throw that block away, or play it at the old rate's pitch. The voice stays that page's: this
-    ends a channel, not an ownership, and the page that asks again is the same page it was.
+    A new rate ends that page's stream, which asks again and reads the new rate with it. The voice
+    stays that page's: this ends a channel, not an ownership.
     """
     global _outbound, _waiting_outbound
     with _channels_lock:  # held across the put, as `put_inbound`'s is
         if _outbound_format["rate"] not in (None, rate):
-            # The old backlog goes with the old rate: those blocks would play at this sentence's
-            # pitch. The stream is ended so its page asks again now -- for the rate this sentence is
-            # being made at -- rather than after a read timeout with silence in between.
+            # The old backlog goes with the old rate, and the stream ends so its page asks again now.
             if _outbound is not None:
                 _outbound.close()
                 _outbound.clear()

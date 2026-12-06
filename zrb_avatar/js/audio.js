@@ -1,10 +1,6 @@
 // The page's ears and mouth: the microphone in this browser on its way to zrb, and her voice out of
-// the speaker beside it. A page that does this is zrb's microphone, and it may be her speaker: one
-// format up — 16 kHz mono 16-bit, refused at any other, because dictation wants one stream — and one
-// stream down, at whatever rate she happened to be made at. Her voice is one page's at a time: the
-// page that presses its voice button takes her voice from the page that had it, and the page that
-// lost it is told (`speakerIs`) and turns its own off, saying so on its row rather than leaving a
-// speaker that looks like it has stopped working.
+// the speaker beside it. One format up (16 kHz mono), one stream down, and her voice is one page's at
+// a time: the page that presses takes it, and the page that lost it is told (`speakerIs`).
 //
 // Nothing here starts on load. A microphone, an AudioContext and a sound are all held back until the
 // page has been touched, and a refusal reads as a broken page rather than as a browser doing its
@@ -182,23 +178,15 @@ async function contextAt(rate) {
   return context;
 }
 
-// `onState({mic, starting, ears, elsewhere, blocked, error})` on every change of either switch and on
-// every refusal, so a page can show what happened without asking; it may be left out. Callers hold
-// what they return: startMic and stopMic, startEars and stopEars, or both at once with stop(). `page`
-// is this page's own token, the one it gives the server at /events?page=<id>: her voice is one page's
-// at a time there, so the out stream and the press both say whose they are, and a page with no name is
-// a stream under the empty one.
+// `onState({mic, starting, ears, elsewhere, blocked, error})` on every change or refusal. `page` is
+// this page's own token: her voice is one page's at a time, so the stream and the press say whose.
 export function createAudio({ onState, page = '' } = {}) {
   let listening = false, hearing = false, elsewhere = false, error = '';
-  // The release a page sends when it stops reading her (`stopEars`), kept so the next claim can wait
-  // for it: a press-off and the press after it are two requests, and a release that landed after the
-  // claim would take her voice away from the page that had just asked for it.
+  // `stopEars`'s release, kept so the next claim waits for it to land first.
   let releasing = null;
   // The number of the last press this page made. The server keeps only a newer one (`_record_press`).
   let press = 0;
-  // `elsewhere` is "another page has her voice", said by the server (see speakerIs). It is what the
-  // row writes instead of "voice off", because a page silenced by another page's press is not a page
-  // whose hand turned it off. It stays until a press here claims her voice again.
+  // "Another page has her voice", said by the server; it stays until a press here claims her.
   // The speaker's graph exists and the switch is on, but the browser has not let it run: a context made
   // outside a press answers `resume()` and stays suspended, silently, until a real gesture. The page has
   // to be able to say which of those two it is holding -- a voice remembered across a reload lands here
@@ -473,15 +461,8 @@ export function createAudio({ onState, page = '' } = {}) {
     }
   }
 
-  // The out stream, asked for again for as long as the ears are on. A failure is a second's pause and
-  // another ask: the server may be restarting, and only stopEars ends this. The page's own name goes
-  // with it, so the stream the server feeds is this page's channel and not a shared one.
-  //
-  // The claim is made once, before the first ask, and never again for this pump: it is the press that
-  // takes her voice, and a pump that claimed again on every re-ask -- after a rate change, after a
-  // screen woke -- would take her back from the page whose button was just pressed, which is worse
-  // than the silence it would end. A page refused as somebody else's is told where the voice is and
-  // stops; a page that kept asking would be asking for a stream it is not going to be served.
+  // The out stream, asked for again while the ears are on. The claim is made once, before the first
+  // ask: the press takes her voice, and a pump that claimed on every re-ask would take it back.
   async function pump(signal, generation) {
     const asking = `/audio/out?page=${encodeURIComponent(page)}`;
     try {
@@ -502,9 +483,7 @@ export function createAudio({ onState, page = '' } = {}) {
       try {
         const res = await fetch(asking, { signal, cache: 'no-store' });
         if (res.status === 409) {
-          // Hers is somewhere else, and the `speaker` event names the page: this one did not turn her
-          // off, so it says "voice elsewhere" rather than reading as a mute somebody chose.
-          elsewhere = true;
+          elsewhere = true;  // "voice elsewhere" rather than a mute somebody chose
           stopEars();
           return;
         }
@@ -558,15 +537,8 @@ export function createAudio({ onState, page = '' } = {}) {
     pump(earsAbort.signal, generation).catch(() => {});
   }
 
-  // Her voice is one page's at a time, and `owner` is the page the server has just given it to --
-  // the `speaker` event, which comes both when it changes, when it is let go (an empty id), and to a
-  // page that has just opened while somebody else had her. A page that is not the one named stops its
-  // own ears and does not ask again afterwards: asking is served only to the page that holds her, so a
-  // retry would be a stream this page is not going to be given. The row says "voice elsewhere"
-  // meanwhile -- also for a page whose own voice is off, because "voice off" would read as a choice
-  // nobody made when her voice is in fact playing in the other room. An empty id is her voice let go:
-  // nobody has it, and the page that was told to stop goes back to plain "voice off" rather than
-  // naming a page that no longer has her.
+  // The `speaker` event names the page that has her voice, or nobody (an empty id). A page that is not
+  // the one named stops its ears and does not ask again; its row says "voice elsewhere".
   function speakerIs(owner) {
     if (!owner) {
       if (!elsewhere) return;
@@ -580,16 +552,9 @@ export function createAudio({ onState, page = '' } = {}) {
     else changed();
   }
 
-  // Off: the response is one long read that only the page can end, so it is aborted, and the graph is
-  // closed a moment after it, since an idle one still holds this device's audio session. The
-  // generation says the graph being closed is the one any pending start was opening.
-  //
-  // And the voice is let go, which is the one request this page makes about it on the way out: a page
-  // that stops reading her is not her speaker, whatever stopped it -- a press, a hidden tab, a window
-  // closed -- and the server cannot tell those apart from a stream that merely ended, so the page says
-  // it. A page that was displaced says it too and changes nothing, because her voice is not its to
-  // let go. Not awaited: the page may be going away, and a release that never lands is corrected by
-  // the event stream's own end, which the server sees.
+  // Off: abort the one long read, close the graph, and let her voice go -- the page cannot tell a press
+  // from a hidden tab from a window closing, so it says it, not awaited. A displaced page's release
+  // changes nothing.
   function stopEars() {
     if (!hearing) return;
     hearing = false;

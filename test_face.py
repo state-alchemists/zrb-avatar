@@ -1494,14 +1494,10 @@ client.request(
 )
 assert client.getresponse().status == 204
 assert "a camera that left" in server.page_cameras()
-# A closed tab is a socket that is gone, and closing one plainly is a FIN: the server can go on writing
-# into it for several writes before the peer's kernel answers with a reset, and on some runners that
-# takes longer than a test can wait (ubuntu, three of six platforms). The reset is what a page that is
-# gone gives the server at its next write, so the test closes with one instead of outwaiting a kernel.
+# A closed tab is a FIN the kernel may answer late; close with a reset rather than outwaiting it.
 leaving.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
 leaving.close()  # gone without saying anything, which is how a closed tab goes
-# The server finds a page that has gone by writing to it, and the write that meets the reset is not
-# always the first: wait for that write rather than counting three of them.
+# The write that meets the reset is not always the first, so wait for it rather than count writes.
 deadline = time.monotonic() + 10
 while "a camera that left" in server.page_cameras() and time.monotonic() < deadline:
     server.broadcast(json.dumps({"type": "state", "value": "idle"}))
@@ -2041,11 +2037,7 @@ assert "try { return localStorage.getItem(LIT_KEY) === '1'; } catch { return fal
 assert "if (!pageCamera.names.length) {" in page and "return pageCamera.release();" in page, (
     "the camera button asks and never takes the names back"
 )
-# And a reload is not a hand: a page that comes back after the server restarts comes back silent, and
-# only a press takes her voice. It was remembered until 2026-12-06, when Go found the cost -- the laptop
-# reloading took her voice from the phone that had it, a standing claim nobody had made. A remembered
-# switch and a claim cannot both be true, so the switch is gone: `pump` claims, the button presses, and
-# a page that loads does neither.
+# A reload is not a hand: a remembered switch would claim her without a press, so it is gone.
 assert "rememberedVoice" not in page and "VOICE_KEY" not in page, (
     "a page still remembers her voice, so a reload claims it out of a hand that never pressed"
 )
@@ -3640,9 +3632,7 @@ finally:
 
 # The channel and its rate are one step, because the page configures itself from that header: a rate
 # read apart from the channel it describes is a sentence played at the wrong pitch. A sentence at
-# another rate ends the stream, and the page that asks next starts at the new rate rather than naming
-# the old one over the new blocks. Which page it is does not change: this is the same page asking
-# again, and it is still the page that had her voice.
+# A new rate ends the stream; the same page asks again and is served the new rate.
 assert server.audio.start_reading_outbound("first") is None, (
     "a page that never pressed for her voice was served it"
 )
@@ -3657,11 +3647,7 @@ assert old_channel.take(0.05) is None  # and the reader it replaced is left with
 assert server.audio.outbound_owner() == "first", "asking again moved her voice to another page"
 server.audio.end_reading_outbound("first", next_channel)
 
-# What a stream had not played yet is kept for the page that asks again: a screen waking ends the
-# response and the page asks again at once, and a sentence is not lost to that. It is the hand-over
-# this module has always had -- and the voice stays with the page through it, because a response also
-# ends for reasons that are nobody's decision (a screen locking, a network's moment), and each of
-# those is followed by the same page asking again a moment later.
+# What a stream had not played is kept for the page that asks again; the voice stays with that page.
 server.audio.claim_outbound("waking")
 waking, _ = server.audio.start_reading_outbound("waking")
 server.audio.put_outbound(SAID, 24000)
@@ -3676,8 +3662,7 @@ assert back.take(0.05) == SAID, "a page whose stream ended lost the rest of the 
 assert back.take(0.05) is None  # and nothing of it was handed over twice
 server.audio.end_reading_outbound("waking", back)
 
-# Letting go is a press too, and the way her voice leaves a page that is still here: a page whose own
-# button was turned off is not her speaker, and it is not served if it asks again.
+# Pressing off is how her voice leaves a page that is still here.
 assert server.audio.release_outbound("waking") is True, "a page could not let her voice go"
 assert server.audio.outbound_owner() is None, "a page that let her voice go still holds it"
 assert server.audio.release_outbound("waking") is False, "a page let go of her voice twice"
@@ -3685,10 +3670,7 @@ assert server.audio.start_reading_outbound("waking") is None, (
     "a page that let her voice go was served it again, so a page could re-take her after a press off"
 )
 
-# One page has her voice at a time (Go, 2026-12-06): pressing for it takes it from the page that had
-# it, and that page is left with a channel that has ended -- not with a stream that plays on beside
-# the new one. The page that lost her is served nothing if it asks: asking is not taking (review of
-# #53), or the two would trade her on every re-ask.
+# One page has her voice at a time, and asking is not taking: the page that lost her is served nothing.
 server.audio.claim_outbound("laptop")
 old_voice, _ = server.audio.start_reading_outbound("laptop")
 assert server.audio.outbound_owner() == "laptop"
@@ -3704,9 +3686,7 @@ server.audio.put_outbound(SAID, 24000)
 new_voice, _ = server.audio.start_reading_outbound("phone")
 assert new_voice.take(1) == SAID, "the page that took her voice was not the one served"
 
-# What the page that lost her voice had not played goes to the page that took it: the hand-over this
-# module has always done, and it is hers to finish rather than a fragment to drop, because the new
-# page is now the only one reading her.
+# What the page that lost her had not played goes to the page that took it, to finish.
 carrying = new_voice
 server.audio.put_outbound(SAID, 24000)
 server.audio.put_outbound(SAID, 24000)
@@ -3726,9 +3706,7 @@ assert server.audio.outbound_owner() == "carrying-on", (
 server.audio.release_outbound("carrying-on")
 assert server.audio.outbound_owner() is None
 
-# A rate change does not move her voice: it ends the channel, the page that had her asks again, and
-# it is served the new rate. Ownership moves on a press and nowhere else, or a sentence made at
-# another rate would hand her to whichever page asked next.
+# A rate change does not move her voice: the channel ends and the same page asks again.
 server.audio.claim_outbound("pitched")
 pitched, _ = server.audio.start_reading_outbound("pitched")
 server.audio.put_outbound(SAID, 24000)
@@ -3742,11 +3720,7 @@ assert served.take(1) == SAID, "the page that held her voice was not served the 
 server.audio.end_reading_outbound("pitched", served)
 server.audio.release_outbound("pitched")
 
-# Two pages open at once (Go, 2026-12-06): her voice is the one that pressed for it last, and the page
-# that lost it is told -- its stream ends, and the `speaker` event names the page that has her now.
-# Each page holds its event stream first, because that is what makes an id a page (see the refusal
-# below), exactly as a browser does on load. A sentence said before this, while nobody held her
-# voice, is dropped first: this test is about the hand-over, not about what the tests above left.
+# Two pages: her voice is the one that pressed last, and the page that lost it is told.
 server.audio.put_outbound(b"", 24000)  # the rate the pages speak at, with nothing waiting
 laptop_events, laptop_told = open_page("laptop")
 assert claim_voice("laptop") == 204, "the page that pressed for her voice was refused"
@@ -3758,8 +3732,7 @@ laptop.request("GET", "/audio/out?page=laptop")
 laptop_response = laptop.getresponse()
 assert laptop_response.status == 200, "the page that pressed for her voice was served nothing"
 phone_events, phone_told = open_page("phone")
-# What the phone is told when it joins: whose her voice is at that moment, which is the laptop's --
-# a page that opens while another has her must not read as though nobody did (review of #53).
+# A page that joins is told whose her voice is, or it would read as nobody's.
 assert event_of(phone_told, "speaker")["page"] == "laptop", (
     "a page that opens while another has her voice is not told, so its row reads as a choice"
 )
@@ -3781,10 +3754,7 @@ assert ended.strip(b"\x00") == b"", (
 phone.close()
 laptop.close()
 
-# And a page that is here but never pressed is refused her stream rather than handed her voice: a
-# reload is not a press (Go, 2026-12-06), so a page that opens and asks is answered no and takes
-# nothing. It is still told whose her voice is when it connects, so its row says where she went
-# rather than that nobody has her (review of #53).
+# A page that opens and never pressed is refused her stream, but told where her voice is.
 quiet_events, quiet_told = open_page("quiet")
 assert event_of(quiet_told, "speaker")["page"] == "phone", (
     "a page that opens while another has her voice is not told, so its row reads as a choice"
@@ -3804,9 +3774,7 @@ quiet_events.close()
 laptop_events.close()
 phone_events.close()
 
-# And letting her voice go is said as well: a page whose button is pressed off is no longer her
-# speaker, and every page is told so, or one left reading "voice elsewhere" would go on naming a page
-# that has stopped.
+# Letting her go is said too, or a page left reading "voice elsewhere" names a page that stopped.
 leaver_events, leaver_told = open_page("leaver")
 assert claim_voice("leaver") == 204
 leaver = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
@@ -3821,10 +3789,7 @@ assert server.audio.outbound_owner() is None, "a page that pressed her voice off
 leaver.close()
 leaver_events.close()
 
-# Her voice goes to an id only when something behind it is a page: the id comes from the caller and
-# decides whose stream is served and whose is ended, so both the stream and the press with nothing
-# behind them are refused, and neither takes her voice from anybody (review of #52). Disowning a page
-# is only safe because the id names someone.
+# A press or a stream for an id with no page behind it is refused, and takes her from nobody.
 held_by = server.audio.outbound_owner()
 stranger = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
 stranger.request("GET", "/audio/out?page=nobody")
@@ -3868,9 +3833,7 @@ again.close()
 taken.close()
 
 
-# What a page had not played belongs to the page that was listening when it was said: a stream that
-# ends hands its frames back for that page to pick up, and a page that lets her go drops them rather
-# than leaving them for whoever presses next (review of #53).
+# What a stream had not played is handed back; a page that lets her go drops it instead.
 server.audio.claim_outbound("ending")
 ending, _ = server.audio.start_reading_outbound("ending")
 ending.put(b"stale")
@@ -3884,10 +3847,7 @@ assert later.take(0.1) is None, (
 server.audio.release_outbound("later")
 
 
-# And a stream whose end arrives after the same page has asked again -- a page reconnecting, or one
-# the rate change has just ended -- does not release the voice the newer stream is holding. (Her voice
-# also goes with a page whose *event* stream ends: the route lets it go in its `finally`, and a closed
-# socket is only noticed at the stream's next write, which is fifteen seconds of a test's time.)
+# A stream whose end arrives after the page asked again does not release the newer stream's voice.
 server.audio.claim_outbound("closing")
 closing, _ = server.audio.start_reading_outbound("closing")
 assert server.audio.outbound_owner() == "closing", "a page reading her voice is not the one holding it"
@@ -3897,16 +3857,13 @@ assert server.audio.outbound_owner() == "closing", "the end of an old stream rel
 server.audio.end_reading_outbound("closing", again)
 server.audio.release_outbound("closing")
 
-# And the page says which page it is: the out stream is hers alone, so the request has to name the
-# page that is asking for her, by the same id the page gives /events.
+# The out stream names its page: it is served to that page alone.
 page_js = (server.HERE / "js" / "main.js").read_text(encoding="utf-8")
 pump = audio_js[audio_js.index("async function pump("):audio_js.index("function reaskEars()")]
 assert "/audio/out?page=${encodeURIComponent(page)}" in pump, (
     "the page asks for her voice without saying which page it is, so the id served is nobody's"
 )
-# And the claim is the press, made before the first ask and only for this pump: a pump that claimed
-# again on every re-ask would take her back from the page whose button was just pressed (review of
-# #53). A page refused as somebody else's stops rather than asking for a stream it will not get.
+# The claim is the press, made once per pump: a re-ask must not take her back.
 assert "fetch('/voice'" in pump and pump.index("fetch('/voice'") < pump.index("fetch(asking"), (
     "the page asks for her voice without pressing first, so a stream that ended could never come back"
 )
@@ -3916,17 +3873,11 @@ assert "res.status === 409" in pump, (
 assert "page: pageId," in page_js, (
     "the page's audio is never told the page's own name, so the out stream cannot be its own"
 )
-# And a page with her voice off says so where the hand can see it: a page that is silent on purpose
-# must not read as a page whose audio broke.
+# A page with her voice off says so, rather than reading as a broken page.
 assert ": sounding ? 'voice on' : 'voice off'" in page_js, (
     "a page whose voice is switched off does not say so, so a mute looks like a broken speaker"
 )
-# And a page that is told her voice is another page's stops: a stream that ended is not a claim, so
-# this page would only be asking for something it will not be served, and the page that pressed keeps
-# her. The page that receives the event has to reach `speakerIs`, which stops that page's ears and
-# does not ask -- and its row says where her voice went, since this page did not turn her off. That
-# holds for a page whose own voice is off as well: "voice off" would read as a choice nobody made
-# while she is in fact playing in the other room (review of #53).
+# A page told her voice is elsewhere stops and does not ask, and its row says where she went.
 assert "audio.speakerIs(" in page_js, (
     "the page ignores the event that says whose her voice is, so a displaced page plays the next "
     "sentence over the page whose button was pressed"
@@ -3941,8 +3892,7 @@ assert "stopEars()" in telling and "pump(" not in telling and "startEars(" not i
 assert "if (hearing) stopEars();" in telling and "else changed();" in telling, (
     "a page whose own voice is off never learns that her voice went to another page"
 )
-# And the claim and the release are the server's, not the stream's: the route serves the page that
-# holds her and refuses the page that does not, and the page's own end lets her go.
+# The claim and the release are the server's; the route serves the holder and refuses the rest.
 assert "audio.start_reading_outbound(page)" in server_py and (
     "audio.end_reading_outbound(page, channel)" in server_py
 ), "the server neither hands the page her voice nor lets it go when the stream ends"
