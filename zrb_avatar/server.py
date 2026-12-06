@@ -1131,6 +1131,21 @@ def _pages_for_frame(page: str) -> list[queue.Queue]:
     return holding or open_pages
 
 
+def _is_page_here(page: str) -> bool:
+    """Whether *page* is a page that is here: one holding an `/events?page=<id>` stream right now.
+
+    The out stream is a queue per page and the id in its query comes from whoever asked, so an event
+    stream is what makes an id a page rather than a name a caller invented. A page that reloads asks
+    for both in one breath, the event stream first, and its audio pump asks again a second later --
+    so a request that arrives before its own event stream is refused and retried rather than left
+    playing from a channel registered under a name nothing behind it owns.
+    """
+    if not page:
+        return False
+    with _lock:
+        return page in _page_ids.values()
+
+
 def _last_refusal(waiting: dict) -> str:
     """The most recent sentence a page gave for having no photo.
 
@@ -2321,10 +2336,27 @@ class Handler(BaseHTTPRequestHandler):
         The channel and the rate are taken in one step (`audio.start_reading_outbound`), because the
         page configures itself from that header: a sentence made at another rate ends every stream,
         and a rate read separately from the channel it belongs to is a sentence played wrong.
+
+        Two requests are refused rather than served: one from a page that holds no event stream,
+        since a queue per page keyed by a caller's own name is a way to make the process grow; and one
+        past `audio.MAX_OUTBOUND_PAGES`, since every page registered is a queue every sentence is
+        copied into. A page that is refused asks again a second later, which is also how a reload
+        races its own event stream.
         """
         query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         page = query.get("page", [""])[0]  # the name this page gave at /events?page=<id>
-        channel, rate = audio.start_reading_outbound(page)
+        if not _is_page_here(page):
+            # A queue per page, and the id comes from the caller: without this, repeating
+            # `GET /audio/out?page=<anything>` makes the process grow one queue and one thread per
+            # request (review of #52). The event stream is what makes an id a page.
+            return self.send_error(
+                503,
+                _status_reason("a page holds an event stream before it can hear her voice"),
+            )
+        try:
+            channel, rate = audio.start_reading_outbound(page)
+        except audio.TooManyPages as error:
+            return self.send_error(503, _status_reason(str(error)))
         try:
             self.send_response(200)
             self.send_header("Content-Type", "audio/L16")

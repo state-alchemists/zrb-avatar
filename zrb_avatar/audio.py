@@ -64,6 +64,16 @@ PING_SECONDS = 15.0
 # already more than a fallback frame should be.
 MAX_BODY_BYTES = 1_000_000
 
+# How many pages may read her voice at once. Two screens are normal -- a laptop and a phone -- and a
+# room has a handful, so eight is past every honest page and still a bound: every registered page is
+# a queue her speech is copied into, and the page id comes from whoever called. Without the number,
+# `GET /audio/out?page=<anything>` repeated is a way to make this process grow one queue per request.
+MAX_OUTBOUND_PAGES = 8
+
+
+class TooManyPages(RuntimeError):
+    """A page asked to hear her when every page that may already is."""
+
 
 class Channel:
     """One direction of audio: blocks in, blocks out, and a cap that drops the oldest."""
@@ -252,9 +262,18 @@ def start_reading_outbound(page_id: str) -> tuple["Channel", int]:
     is reading, starts at the next block instead: what is already gone was read by somebody else, and
     a sentence spliced onto the front of a channel that never heard its start is a word with its
     first syllable missing.
+
+    The registry is bounded by `MAX_OUTBOUND_PAGES` and raises `TooManyPages` rather than growing:
+    every page in it is a queue her words are copied into, and the id comes from whoever called, so
+    the pages past the cap are told no instead of being handed a queue nothing will ever close.
     """
     global _waiting_outbound
     with _channels_lock:
+        if page_id not in _outbound and len(_outbound) >= MAX_OUTBOUND_PAGES:
+            raise TooManyPages(
+                f"{len(_outbound)} pages are already reading her voice, which is as many as this "
+                "server gives"
+            )
         rate = _outbound_format["rate"] or DEFAULT_OUTBOUND_RATE
         channel = _new_channel(rate)
         for block in _waiting_outbound.drain():
