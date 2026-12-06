@@ -4095,9 +4095,11 @@ assert stream.index("try:") < stream.index('"text/event-stream"') < stream.index
 )
 early = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
 early.request("GET", "/events?page=early-proof")
-early.getresponse()
+early_response = early.getresponse()
 assert "early-proof" in server._page_ids.values(), (
     "a page has its stream open and is not yet one of the pages: a turn posted now is lost"
+    f" (status={early_response.status}, pages={list(server._page_ids.values())},"
+    f" clients={len(server._clients)})"
 )
 early.close()
 
