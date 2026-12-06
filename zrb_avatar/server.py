@@ -25,13 +25,15 @@ the rest on (see AUTONOMY_DEFAULTS).
 A {"type": "blink", "eyes": "both"|"left"|"right", "seconds": 0.2} event is a blink she chose; it is
 relayed like a pose and not remembered, because a blink that arrived while a page was reloading has
 already happened.
-Audio for a page that is the only microphone and the only speaker: POST /audio takes its
+Audio for a page that is the microphone, and for every page that is a speaker: POST /audio takes its
 microphone (16 kHz mono 16-bit, measured or chunked), and GET /audio/in is that same audio handed
-to zrb's dictation; POST /say takes what zrb's speech player made, and GET /audio/out hands it to
-the page. Both GETs are one long response of raw frames, never JSON: the headers name the format,
-and a sentence made at a new sample rate ends the out stream so the page connects again and reads
-that rate rather than playing it at the wrong pitch. Nothing here knows what speech is; audio.py
-holds the two queues and the caps on them.
+to zrb's dictation; POST /say takes what zrb's speech player made, and GET /audio/out?page=<id> hands
+it to that page. Both GETs are one long response of raw frames, never JSON: the headers name the
+format, and a sentence made at a new sample rate ends the out streams so the pages connect again and
+read that rate rather than playing it at the wrong pitch. Every block is copied to every page that
+is reading, so two screens hear her at once, and a page is silenced by ending its own stream rather
+than by taking her voice from the others. Nothing here knows what speech is; audio.py holds the
+queues and the caps on them.
 Typed lines take the same shape without the format: POST /text takes one line from the page's text
 box, and GET /text/in hands the lines to zrb in the order they were typed, newline-framed UTF-8 with
 a blank line every fifteen seconds so a proxy does not end a quiet route. One line is one message,
@@ -1608,7 +1610,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(autonomy_state())
         if path == "/audio/in":  # the page's microphone, on its way to zrb's dictation
             return self._relay_audio_to_zrb()
-        if path == "/audio/out":  # what zrb said, on its way to the page
+        if path == "/audio/out":  # what zrb said, on its way to that page
             return self._relay_speech_to_page()
         if path == "/text/in":  # what was typed on the page, on its way to zrb
             return self._relay_typed_to_zrb()
@@ -2310,19 +2312,30 @@ class Handler(BaseHTTPRequestHandler):
     def _relay_speech_to_page(self):
         """What zrb said, as one long response of raw frames, at the rate the headers name.
 
+        The page asking is registered as one of her readers, by the id it gave at
+        `/events?page=<id>`. Her voice goes to every page reading at once (`audio.put_outbound`), so
+        two screens are not two claims on one stream, and a page silences itself by ending this
+        response -- which is what its voice button does. The registration is dropped in the `finally`,
+        so what the registry holds is the pages that are reading now.
+
         The channel and the rate are taken in one step (`audio.start_reading_outbound`), because the
-        page configures itself from that header: a sentence made at another rate rotates the channel,
+        page configures itself from that header: a sentence made at another rate ends every stream,
         and a rate read separately from the channel it belongs to is a sentence played wrong.
         """
-        channel, rate = audio.start_reading_outbound()
-        self.send_response(200)
-        self.send_header("Content-Type", "audio/L16")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Sample-Rate", str(rate))
-        self.send_header("X-Sample-Width", str(audio.SAMPLE_WIDTH))
-        self.send_header("X-Channels", str(audio.CHANNELS))
-        self.end_headers()
-        self._write_frames(channel, rate, follows_rate=True)
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        page = query.get("page", [""])[0]  # the name this page gave at /events?page=<id>
+        channel, rate = audio.start_reading_outbound(page)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/L16")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Sample-Rate", str(rate))
+            self.send_header("X-Sample-Width", str(audio.SAMPLE_WIDTH))
+            self.send_header("X-Channels", str(audio.CHANNELS))
+            self.end_headers()
+            self._write_frames(channel, rate, follows_rate=True)
+        finally:
+            audio.end_reading_outbound(page, channel)
 
     def _relay_typed_to_zrb(self):
         """What was typed on the page, as one long response of newline-framed UTF-8 lines.

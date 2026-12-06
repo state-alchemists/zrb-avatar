@@ -448,7 +448,8 @@ do not commit or share them.
   cancelled the start.
   Her voice has its own button beside it: the first press is the gesture a browser wants before any
   sound at all, and it then stays on until you turn it off — tapping the talk button never turns it
-  back on, so a muted window stays muted. The window also always shows what she is doing, and the
+  back on, so a muted window stays muted, and the mute is that page's alone: every page that is open
+  hears her, and each one turns its own off. The window also always shows what she is doing, and the
   buttons for the camera and the screen's own light.
 - **Keys**: click the window first, then press — a browser gives no microphone and makes no sound
   until the page has been touched, and a key pressed into a window that never had focus is not
@@ -463,7 +464,7 @@ do not commit or share them.
 | --- | --- |
 | `m` | Microphone and speaker at once: zrb hears this device, and her voice comes out of it. Again turns both off. |
 | *talk* | The talk button: the microphone, opened by one tap and ended by the next. Her voice is not touched by it. On a page it lies along the foot with the others, in the window they are stacked beside her feet. |
-| *voice* | The button beside it: her voice on or off. The press is the gesture a browser wants before any sound at all; after that it stays on until you turn it off. The choice is remembered, so a window that reloads, or one opened tomorrow, comes back with it: the desktop window starts the sound unasked, and a page in a browser that will not run sound without a press reads `tap for voice` until the next tap. |
+| *voice* | The button beside it: her voice on or off, on this page alone — every open page hears her, and each turns its own off. The press is the gesture a browser wants before any sound at all; after that it stays on until you turn it off. The choice is remembered, so a window that reloads, or one opened tomorrow, comes back with it: the desktop window starts the sound unasked, and a page in a browser that will not run sound without a press reads `tap for voice` until the next tap. |
 | `c` | Allow this page's camera, so zrb can ask for a photo by name (`/photo phone-back`, `zrb-avatar frame`). The hint then reads how many cameras it found: the press is a grant, not a stream. It is also the camera button, on the page and in the window, and a second press there takes the names back. A camera the browser still grants is offered again after a reload; one a hand took back stays taken back, per device — the phone and the laptop each keep their own. |
 | `c` | Allow this page's camera, so zrb can ask for a photo by name (`/photo phone-back`, `zrb-avatar frame`). The hint then reads how many cameras it found: the press is a grant, not a stream. It is also the camera button, on the page and in the window, and a second press there takes the names back. A camera the browser still grants is offered again after a reload; one taken back stays taken back. |
 | *type* | A page's box along its bottom edge: a line typed there is a message to zrb, sent with Enter, and it arrives as a turn. It is a textarea, so a long thought wraps; Shift+Enter is a newline. It is how a phone talks to her with no terminal in reach. |
@@ -645,6 +646,17 @@ page asks both to run again when it is visible, and opens the microphone again i
 track with the screen. Nothing is pressed on the way back: the switches were never turned off. Without
 that, zrb went on reading a route nothing was feeding — a live, quiet microphone — until the page was
 reloaded (measured on a phone, 2026-11-28).
+
+Her voice goes to every page that has it open, and each page silences itself. A block of speech is
+copied into every page reading it as it arrives, so the laptop and the phone hear her at once instead
+of one page taking the sound from the other, and the `voice` button turns off that page's stream
+alone — a muted phone does not mute the room, and a page with its voice off says so on its own row
+rather than looking like a page whose audio broke. A page that joins in the middle of a sentence
+hears the rest of it from the next block, not its middle: the part already handed out was heard on
+the page that was there. A page whose own stream ended has what was said meanwhile waiting for it,
+so a sentence is not lost to a screen waking up. And a new sample rate ends every page's stream at
+once; each one reconnects and reads the rate it is being made at, rather than playing the sentence at
+the old pitch.
 
 Two pages can be open at once — the laptop and the phone — and each one keeps its own camera names:
 a photo is asked of the page that named the camera, and a page that answers "I have no such camera"

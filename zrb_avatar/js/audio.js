@@ -1,7 +1,10 @@
 // The page's ears and mouth: the microphone in this browser on its way to zrb, and her voice out of
-// the speaker beside it. A page that does this is the only microphone and the only speaker zrb has
-// (`audio.py` says so), which is why there is one format up — 16 kHz mono 16-bit, refused at any
-// other — and one stream down, at whatever rate she happened to be made at.
+// the speaker beside it. A page that does this is zrb's microphone and one of its speakers: one
+// format up — 16 kHz mono 16-bit, refused at any other, because dictation wants one stream — and one
+// stream down per page, at whatever rate she happened to be made at. Her voice is handed to every
+// page with that stream open (`audio.py` keeps a channel each), so a page is silenced by ending its
+// own and never by taking the sound out of the room: that is the `voice off` button, and it says so
+// on the row rather than leaving a page that looks like it has stopped working.
 //
 // Nothing here starts on load. A microphone, an AudioContext and a sound are all held back until the
 // page has been touched, and a refusal reads as a broken page rather than as a browser doing its
@@ -181,8 +184,10 @@ async function contextAt(rate) {
 
 // `onState({mic, starting, ears, blocked, error})` on every change of either switch and on every refusal,
 // so a page can show what happened without asking; it may be left out. Callers hold what they return:
-// startMic and stopMic, startEars and stopEars, or both at once with stop().
-export function createAudio({ onState } = {}) {
+// startMic and stopMic, startEars and stopEars, or both at once with stop(). `page` is this page's
+// name, the one it gives the server at /events?page=<id>: her voice is kept per page there, so the
+// out stream has to say whose it is, and a page with no name is a stream under the empty one.
+export function createAudio({ onState, page = '' } = {}) {
   let listening = false, hearing = false, error = '';
   // The speaker's graph exists and the switch is on, but the browser has not let it run: a context made
   // outside a press answers `resume()` and stays suspended, silently, until a real gesture. The page has
@@ -457,11 +462,14 @@ export function createAudio({ onState } = {}) {
   }
 
   // The out stream, asked for again for as long as the ears are on. A failure is a second's pause and
-  // another ask: the server may be restarting, and only stopEars ends this.
+  // another ask: the server may be restarting, and only stopEars ends this. The page's own name goes
+  // with it, so the stream the server feeds is this page's channel and not a shared one: two pages
+  // open at once both hear her, and the one that is muted has no stream to hear her through.
   async function pump(signal, generation) {
+    const asking = `/audio/out?page=${encodeURIComponent(page)}`;
     while (!signal.aborted) {
       try {
-        const res = await fetch('/audio/out', { signal, cache: 'no-store' });
+        const res = await fetch(asking, { signal, cache: 'no-store' });
         if (!res.ok || !res.body) {
           failed(`audio out: ${res.status}`);
           await wait(RETRY);

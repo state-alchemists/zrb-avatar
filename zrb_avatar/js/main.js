@@ -384,6 +384,7 @@ function rememberVoice(on) {
 // of them must not undo what another said.
 let ownAudio = { mic: false, starting: false, ears: false, blocked: false, error: '' };
 const audio = createAudio({
+  page: pageId, // the name this page gives the server, so her voice is kept for this page alone
   // Said on the status line, where a model that will not load says its piece: a microphone the
   // browser refused has to look like a refusal, not like a switch that does nothing.
   onState: now => {

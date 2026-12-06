@@ -3526,15 +3526,90 @@ finally:
 
 # The channel and its rate are one step, because the page configures itself from that header: a rate
 # read apart from the channel it describes is a sentence played at the wrong pitch. A sentence at
-# another rate rotates the channel, and the reader that asks next starts at the new rate rather than
-# naming the old one over the new blocks.
-old_channel, old_rate = server.audio.start_reading_outbound()
+# another rate ends the stream, and the page that asks next starts at the new rate rather than naming
+# the old one over the new blocks.
+old_channel, old_rate = server.audio.start_reading_outbound("first")
 assert old_rate == 22050, old_rate  # what the last sentence was made at
 server.audio.put_outbound(SAID, 24000)
-next_channel, next_rate = server.audio.start_reading_outbound()
+next_channel, next_rate = server.audio.start_reading_outbound("first")
 assert next_rate == 24000 and next_channel is not old_channel
 assert next_channel.take(1) == SAID  # carried over: the sentence made for the stream that asks
 assert old_channel.take(0.05) is None  # and the reader it replaced is left with nothing
+server.audio.end_reading_outbound("first", next_channel)
+
+# What a stream had not played yet is kept for the page that asks again, as long as no other page is
+# reading: a screen waking ends the response and the page asks again at once, and a sentence is not
+# lost to that. It is the hand-over a page that reloads mid-sentence has always had.
+waking, _ = server.audio.start_reading_outbound("waking")
+server.audio.put_outbound(SAID, 24000)
+server.audio.put_outbound(SAID, 24000)
+assert waking.take(1) == SAID  # one block played ...
+server.audio.end_reading_outbound("waking", waking)  # ... and the stream ends mid-sentence
+back, _ = server.audio.start_reading_outbound("waking")  # the page asks again, a moment later
+assert back.take(0.05) == SAID, "a page whose stream ended lost the rest of the sentence"
+assert back.take(0.05) is None  # and nothing of it was handed over twice
+server.audio.end_reading_outbound("waking", back)
+
+# A page that joins mid-sentence hears her from its next block, not from the middle of one: what is
+# already gone was read by the page that was there, and half a sentence spliced onto a channel that
+# never heard its start is a word missing its first syllable.
+reading, _ = server.audio.start_reading_outbound("reading")
+server.audio.put_outbound(SAID, 24000)
+assert reading.take(1) == SAID  # the page that was reading has it
+late, _ = server.audio.start_reading_outbound("late")
+assert late.take(0.05) is None, "a page that joined mid-sentence was handed the middle of one"
+server.audio.put_outbound(SAID, 24000)
+assert late.take(1) == SAID, "a page that joined mid-sentence never heard the rest of it"
+server.audio.end_reading_outbound("reading", reading)
+server.audio.end_reading_outbound("late", late)
+
+# Her voice is every page's now (Go, 2026-12-06): two pages open at once both hear the same sentence,
+# and neither takes it from the other. A page is silenced by ending its own stream -- its voice button
+# -- rather than by owning the server's one stream.
+laptop = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+laptop.request("GET", "/audio/out?page=laptop")
+laptop_response = laptop.getresponse()
+phone = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+phone.request("GET", "/audio/out?page=phone")
+phone_response = phone.getresponse()
+time.sleep(0.15)  # both are the readers of their own channel before anything is said
+assert post_audio("/say", SAID, {"X-Sample-Rate": "24000"}) == 204
+assert laptop_response.read(len(SAID)) == SAID, "the page that was open first stopped hearing her"
+assert phone_response.read(len(SAID)) == SAID, "a second page took her voice from the first"
+laptop.close()
+phone.close()
+
+# And a page's stream ending unregisters it: the registry is the pages that are reading now, so a page
+# that closed its tab is not left holding a channel that every sentence is copied into.
+closing, _ = server.audio.start_reading_outbound("closing")
+assert "closing" in server.audio._outbound, "a page reading her voice is not registered"
+server.audio.end_reading_outbound("closing", closing)
+assert "closing" not in server.audio._outbound, "a page that stopped reading is still in the registry"
+# And a stream whose end arrives after the same page has asked again -- a page reconnecting, or one
+# the rate change has just ended -- does not take the newer stream's registration with it.
+again, _ = server.audio.start_reading_outbound("closing")
+server.audio.end_reading_outbound("closing", closing)
+assert "closing" in server.audio._outbound, "the end of an old stream unregistered the page reading now"
+server.audio.end_reading_outbound("closing", again)
+
+# And the page says which page it is: the out stream is her own channel, so the request has to name
+# the page whose turn it is to read it, by the same id the page gives /events.
+page_js = (server.HERE / "js" / "main.js").read_text(encoding="utf-8")
+pump = audio_js[audio_js.index("async function pump("):audio_js.index("function reaskEars()")]
+assert "/audio/out?page=${encodeURIComponent(page)}" in pump, (
+    "the page asks for her voice without saying which page it is, so every page reads one channel"
+)
+assert "page: pageId," in page_js, (
+    "the page's audio is never told the page's own name, so the out stream cannot be its own"
+)
+# And a page with her voice off says so where the hand can see it: with every open page hearing her,
+# a page that is silent on purpose must not read as a page whose audio broke.
+assert ": sounding ? 'voice on' : 'voice off'" in page_js, (
+    "a page whose voice is switched off does not say so, so a mute looks like a broken speaker"
+)
+assert "audio.start_reading_outbound(page)" in server_py and (
+    "audio.end_reading_outbound(page, channel)" in server_py
+), "the server neither registers the page reading her voice nor drops it when the stream ends"
 
 # The cap is a length of audio, not a number of blocks: the page sends a tenth of a second at a time,
 # and a count of blocks held a fifth of a second rather than the two seconds it promises -- so a
