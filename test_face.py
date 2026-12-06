@@ -2441,23 +2441,29 @@ assert "__INTERVAL__" not in probe_script
 
 
 # A reading is cached between polls, a failed refresh leaves the last one standing, and three polls
-# without an answer means the probe cannot tell — not that the chair is empty.
+# without an answer means the probe cannot tell — not that the chair is empty. The clock here is the
+# test's, because waiting on a real one asks the runner to agree about thirty milliseconds: on a
+# loaded macos runner it did not, and the check failed at the "a failed refresh changes nothing" line
+# with the stall long enough to have passed three polls.
 async def _a_reading_goes_stale_rather_than_false():
     asked, answers = [], [12.0, None, None, None]
+    now = [1000.0]
 
     async def ask():
         asked.append(1)
         return answers[min(len(asked), len(answers)) - 1]
 
-    reader = LastInput(poll_seconds=0.02, ask=ask)
+    reader = LastInput(poll_seconds=0.02, ask=ask, clock=lambda: now[0])
     assert await reader.seconds() == 12.0  # the first answer
-    assert await reader.seconds() == 12.0  # and inside the same poll, without asking again
+    now[0] += 0.01  # inside the same poll, so it is not asked again
+    assert await reader.seconds() == 12.0
     assert len(asked) == 1
-    await asyncio.sleep(0.03)
-    assert await reader.seconds() == 12.0  # a failed refresh answers nothing, so it changes nothing
+    now[0] += 0.02  # a poll due, and this one answers nothing: the reading stands
+    assert await reader.seconds() == 12.0
     assert len(asked) == 2
-    await asyncio.sleep(0.07)  # three polls with no answer
+    now[0] += 0.06  # three polls with no answer, and the reading is past its staleness
     assert await reader.seconds() is None
+    assert len(asked) == 3
     reader.close()
 
 

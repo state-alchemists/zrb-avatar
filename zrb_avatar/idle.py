@@ -69,23 +69,25 @@ class LastInput:
 
     Asked no oftener than *poll_seconds*, and answered from the last reading in between,
     so a caller in a one-second loop costs nothing. *ask* replaces the platform probe,
-    which is how the tests exercise it without a desktop.
+    which is how the tests exercise it without a desktop, and *clock* replaces the wall
+    clock, so a test can move time instead of waiting for it to pass.
 
     None means the probe could not tell: no probe on this platform, no answer, or an
     answer older than STALE_POLLS polls. A caller must read it as unknown — a probe that
     fails says nothing about the desk, and silence is not absence.
     """
 
-    def __init__(self, poll_seconds: float = 5.0, ask=None) -> None:
+    def __init__(self, poll_seconds: float = 5.0, ask=None, clock=None) -> None:
         self._poll_seconds = poll_seconds
         self._probe = ask or self._ask_platform
+        self._clock = clock or time.monotonic  # the test's, when it moves time rather than waits
         self._value: float | None = None
         self._asked_at = 0.0  # monotonic, when a reading was last requested
         self._read_at = 0.0  # monotonic, when the value in hand was read
         self._windows: "_WindowsProbe | None" = None
 
     async def seconds(self) -> float | None:
-        now = time.monotonic()
+        now = self._clock()
         if now - self._asked_at >= self._poll_seconds:
             self._asked_at = now
             reading = await self._probe()
