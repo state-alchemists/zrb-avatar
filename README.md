@@ -551,7 +551,7 @@ command run without zrb, so their names are fixed.
 | `ZRB_AVATAR_PRESENCE` | `off` | `zrb_init.py` | How to tell whether you are at the desk: `off` (nothing looks), `size` (a photograph, whose light every look switches on) or `idle` (the time since the last keypress or mouse move — no camera at all). `ZRB_AVATAR_TALK_FIRST=camera` needs one of the two. |
 | `ZRB_AVATAR_PRESENCE_INTERVAL` | `5` | `zrb_init.py` | Seconds between looks with `ZRB_AVATAR_PRESENCE=idle`. A reading costs a number, not a photograph. |
 | `ZRB_AVATAR_PRESENCE_SECONDS` | `300` | `zrb_init.py` | Seconds without input that still count as being at the desk: reading a page is being here, a lunch break is not. |
-| `ZRB_AVATAR_REFLEX` | `off` | `server.py` | Answer a look she has refused: a close-up of an uncovered chest, hips or thighs, or her hips from below — she plays a clip from `cover/` and holds its last frame until the look does. `off` says nothing. |
+| `ZRB_AVATAR_REFLEX` | `off` | `config.py` | Answer a look she has refused: a close-up of an uncovered chest, hips or thighs, or her hips from below — she plays a clip from `cover/` and holds its last frame until the look does. `off` says nothing. |
 | `ZRB_AVATAR_MODEL_SECONDS` | `5` | `zrb_init.py` | Seconds between asking the server which avatar is showing and whether music plays, for the line she knows. |
 | `ZRB_AVATAR_IDLE_MINUTES` | `45` | `zrb_init.py` | Quiet minutes before `idle` speaks. |
 | `ZRB_AVATAR_COOLDOWN` | `1200` | `zrb_init.py` | Seconds between conversations she starts herself. |
@@ -672,11 +672,10 @@ first. A name only one page reports is offered exactly as it was.
 
 ### Which half lives where
 
-This repository is the page and the routes it speaks: `zrb_avatar/server.py:1380` hands `/audio/in`
-to zrb's dictation, `server.py:1556` takes `/say` from its speech player, `server.py:1558` takes
-`/text` from the page's text box, `server.py:1384` hands the typed lines on at `/text/in`, and
-`server.py:1400` and `server.py:1565` answer `/frame/devices` and `/frame` for a camera on the page.
-The browser end of those is `zrb_avatar/js/audio.js`, `zrb_avatar/js/camera.js` and
+This repository is the page and the routes it speaks: `Handler` in `zrb_avatar/face/http.py` hands
+`/audio/in` to zrb's dictation, takes `/say` from its speech player and `/text` from the page's text
+box, hands the typed lines on at `/text/in`, and answers `/frame/devices` and `/frame` for a camera
+on the page. The browser end of those is `zrb_avatar/js/audio.js`, `zrb_avatar/js/camera.js` and
 `zrb_avatar/js/typed.js`.
 
 `POST /text` answers `204` only when a reader actually holds `/text/in`: with nothing reading — a zrb
@@ -773,7 +772,7 @@ was chosen is not sent to the other pages: that is between the page pressed and 
 Nothing here reads the question or judges the answer: which options to offer, and what a label
 means, are zrb's. This side paints the panel (`#choice` in `zrb_avatar/face.html`, `showChoice` and
 `answerChoice` in `zrb_avatar/js/main.js`) and keeps the pending question (`ask_choice`,
-`answer_choice`, `wait_for_answer` and `close_choice` in `zrb_avatar/server.py`).
+`answer_choice`, `wait_for_answer` and `close_choice` in `zrb_avatar/face/events.py`).
 
 ### zrb settings it depends on
 
@@ -877,7 +876,8 @@ to zrb and the window connects to it.
 | --- | --- |
 | `zrb_avatar/zrb_init.py` & `zrb_avatar/zrb_plugin/` | The zrb integration, loaded through `ZRB_INIT_SCRIPTS`: multi-version zrb shim (`compat.py`), speech wrapper (`speech.py`), pose vocabulary/receipts (`pose_spec.py`), ambient sensing & proactive triggers (`sensing.py`), and the eleven `Avatar*` tools (`tools.py`). |
 | `zrb_avatar/client.py` | Sends events to the server: state and emotion from zrb's hooks, mouth openness from the loudness of the speech audio. Skips sending when the server is down. |
-| `zrb_avatar/server.py` | The HTTP/SSE server (Python standard library only): routes requests, holds live state, and relays events to open windows, backed by focused modules for configuration (`config.py`), models & animations (`assets.py`), media watchers (`music.py`), camera/snapshot RPC (`cameras.py`), HTTP range/caching utilities (`http_utils.py`), auth (`auth.py`), audio streams (`audio.py`), and typed input (`typed.py`). |
+| `zrb_avatar/server.py` | The runnable face server (Python standard library only): `python3 zrb_avatar/server.py` and `zrb-avatar serve` enter here, and it composes the `face/` modules into `serve()`/`main()` while re-exporting their public names. |
+| `zrb_avatar/face/` | The server's internals, one concern per module: `state.py` (mutable state and lock ordering), `policy.py` (autonomy and cover rules), `bus.py` (SSE fan-out), `catalog.py` (models and clips), `settings.py` (music, autonomy and model persistence), `capture.py` (snapshot and camera RPC), `events.py` (pose receipts, voice, view, choices and replay), and `http.py` (the request handler). They sit beside the focused helpers `config.py`, `assets.py`, `music.py`, `cameras.py`, `http_utils.py`, `auth.py`, `audio.py` and `typed.py`. |
 | `zrb_avatar/face.html` | The page: its style and the three.js / three-vrm imports; the code is in `js/`. |
 | `zrb_avatar/js/main.js` | Wires the frontend together: WebGL bootstrap, model hot-swapping, input listeners, SSE dispatch, and the adaptive-FPS render loop, delegating to focused UI/utility modules (`wake.js`, `loader.js`, `choice.js`, `hud.js`, `history.js`, `typed.js`, `desktop.js`, `camera.js`, `audio.js`, `audio_worklets.js`). |
 | `zrb_avatar/js/clips.js` | Loads the `.vrma` animations as clips for the model. |

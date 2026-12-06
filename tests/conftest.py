@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from zrb_avatar import audio, server, typed
+from zrb_avatar.face import state
 
 
 def next_event(stream) -> dict:
@@ -45,34 +46,33 @@ def reset_server_state(tmp_path: Path) -> None:
     server.TOKEN = ""
     server.REFLEX = False
 
-    with server._lock:
-        server._clients.clear()
-        server._showing.clear()
-        server._page_ids.clear()
-        server._pose.clear()
-        server._posed.clear()
-        server._transcript.clear()
-        server._autonomy.clear()
-        server._autonomy.update(server.AUTONOMY_DEFAULTS)
-        server._autonomy_for.clear()
-        server._model["value"] = None
-        server._voice.update({"remote": False, "name": "", "said": None})
-        server._speaker["said"] = None
-    with server._music_lock:
-        server._music["value"] = False
-        server._system["playing"] = False
-        server._music_choice = None
-    with server._view_lock:
-        server._view.clear()
-        server._view["n"] = 0
-    with server._choice_lock:
-        if server._choice:
-            server._choice["done"].set()
-        server._choice = None
-    with server._cameras_lock:
-        server._cameras.clear()
-    server._snapshots.clear()
-    server._frames.clear()
+    with state.lock:
+        state.clients.clear()
+        state.showing.clear()
+        state.page_ids.clear()
+        state.pose.clear()
+        state.posed.clear()
+        state.transcript.clear()
+        state.autonomy.clear()
+        state.autonomy.update(server.AUTONOMY_DEFAULTS)
+        state.autonomy_for.clear()
+        state.model["value"] = None
+        state.voice.update({"remote": False, "name": "", "said": None})
+        state.speaker["said"] = None
+    with state.music_lock:
+        state.music["value"] = False
+        state.system["playing"] = False
+        state.music_choice = None
+    with state.view_lock:
+        state.view.clear()
+        state.view["n"] = 0
+    with state.choice_lock:
+        if state.choice:
+            state.choice["done"].set()
+        state.choice = None
+    state.camera_registry.clear()
+    state.snapshots.clear()
+    state.frames.clear()
 
     # Reset audio/typed ownership so tests cannot leak readers across runs.
     owner = audio.outbound_owner()

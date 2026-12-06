@@ -264,7 +264,7 @@ stays silent there, and `anim/greeting/` is created empty — a folder you canno
 you cannot put a clip in. A user who has a greeting drops it there under any name, and the
 page plays one of them at random; `actions/Greeting.vrma` still plays, as the name the
 README used to ask for. What is asked for is a moment, not a file: `EVENT_POOLS` in
-`server.py` names the folder the package creates but never fills, and a clip is only added
+`assets.py` names the folder the package creates but never fills, and a clip is only added
 to it from your own folder.
 
 **Why three captured loops were replaced.** The Quaternius idle stands in a
