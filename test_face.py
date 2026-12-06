@@ -1942,7 +1942,7 @@ assert "if (audio.listening) audio.stopMic();" in page, (
 assert "if (!audio.hearing) audio.startEars();" not in page, (
     "the talk button turns her voice on, so a mute is undone by the next thing said into it"
 )
-assert "audio.hearing ? audio.stopEars() : audio.startEars()" in page, (
+assert "audio.hearing && !audio.blocked ? audio.stopEars() : audio.startEars()" in page, (
     "her voice has no button of its own, so only the microphone's press can bring it back"
 )
 # Two things the phone found on 2026-11-29. The press took the typing box's focus, and a phone answers
@@ -2025,21 +2025,15 @@ assert "try { return localStorage.getItem(LIT_KEY) === '1'; } catch { return fal
 assert "if (!pageCamera.names.length) {" in page and "return pageCamera.release();" in page, (
     "the camera button asks and never takes the names back"
 )
-# And a reload is not a hand. A page that comes back after the server restarts must come back with the
-# switches it was left in, or every restart costs a press and the row says "off" about a choice nobody
-# took back. Go asked for that on 2026-12-01, watching the window come back silent with `voice off` on
-# it. The voice is asked for again the moment zrb says it speaks through this page, which is the first
-# moment a speaker would have anything to play; a browser that will not run the graph unasked says so
-# on the row instead of claiming the silence was chosen.
-assert "if (reach.remote && rememberedVoice() && !audio.hearing) audio.startEars();" in page, (
-    "a remembered voice is never asked for, so a page that reloads comes back silent"
+# And a reload is not a hand. Her voice is one page's at a time and a press is what takes it, so a
+# remembered switch would claim her at load, out of a hand that never pressed (Go, 2026-12-06). A page
+# that comes back comes back silent, and the row says "voice off" until it is pressed.
+assert "rememberedVoice" not in page and "VOICE_KEY" not in page, (
+    "a page still remembers her voice, so a reload claims her out of a hand that never pressed"
 )
-assert "rememberVoice(!audio.hearing);" in page, (
-    "the voice button does not write its switch down, so the next load starts silent whatever a hand chose"
+assert "audio.startEars();\n  audio.startMic();" in page, (
+    "the keyboard's press no longer opens her ears, so the short way to her voice is gone"
 )
-assert "localStorage.getItem(VOICE_KEY) === '1'" in page and (
-    "localStorage.setItem(VOICE_KEY, on ? '1' : '0');" in page
-), "the voice switch forgets itself between loads, which is the press this remembering exists to save"
 # A camera the browser still grants is read again by `publish` on every load -- only the release has to
 # be remembered, or the same load hands back a camera a hand put down.
 assert "if (cameraWasReleased()) {" in page and "  pageCamera.publish();" in page, (
@@ -2053,7 +2047,7 @@ assert "localStorage.getItem(CAMERA_KEY) === '0'" in page and (
 # a graph the browser is holding reads "tap for voice", never "voice on" over a silent speaker.
 shell = (server.HERE.parent / "app" / "main.js").read_text(encoding="utf-8")
 assert "app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');" in shell, (
-    "the window keeps the browser's press rule for sound, so a remembered voice comes back silent"
+    "the window keeps the browser's press rule for sound, so the speaker a wake rebuilds stays suspended"
 )
 assert ": ownAudio.blocked ? 'tap for voice'" in page, (
     "a voice the browser is holding is painted as one that is on, over a speaker that is not"
@@ -3359,14 +3353,19 @@ assert "postFinal = pcm => {" in fallback and "if (!open || sent >= AHEAD) retur
 # Resuming was measured not to bring the sound back: through the installed app on 2026-11-29 the page
 # returned, the context took `resume()` without a word, and nothing was heard until her voice was
 # switched off and on again -- a new graph, and a new ask for the out stream. A context the browser
-# still calls running can be one the device is no longer playing, so the return path has to be the
-# switch's own arrangement.
+# still calls running can be one the device is no longer playing, so the return path has to rebuild.
+# The switch is not touched either way: her voice is still this page's, so a return that claimed would
+# take her from the page a hand had just pressed, and one that released would give her up on a screen
+# that only dimmed.
 wake_path = audio_js[
     audio_js.index("async function wake("):
     audio_js.index("addEventListener('visibilitychange'")
 ]
-assert "stopEars();" in wake_path and "startEars();" in wake_path, (
+assert "rebuildEars();" in wake_path, (
     "a page back from the screen going dark resumes a speaker that reports itself running and plays nothing"
+)
+assert "stopEars();" not in wake_path and "startEars();" not in wake_path, (
+    "a return presses her voice's switch, so a wake claims her from the page a hand moved her to"
 )
 assert "earsContext.resume()" not in wake_path, (
     "a return resumes her speaker and stops there, which is the half measured to do nothing"
@@ -3486,9 +3485,74 @@ try:
 finally:
     server.DRAIN_TIMEOUT_SECONDS = saved_drain
 
-# Her voice, at the rate she was made at: the page configures its AudioContext from the header.
+def open_page(name: str) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse]:
+    """Open *name*'s event stream: the connection that makes it a page, and what it is told through."""
+    holding = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    holding.request("GET", f"/events?page={name}")
+    return holding, holding.getresponse()
+
+
+_held_pages: dict[http.client.HTTPConnection, http.client.HTTPResponse] = {}
+
+
+def hold_page(name: str) -> http.client.HTTPConnection:
+    """Open *name*'s event stream and keep it open, so the page is here while it is being used.
+
+    The response is kept with the connection rather than dropped: an `HTTPResponse` that is collected
+    closes the socket it reads, and the server would see the page go away a write after it arrived.
+    """
+    holding, response = open_page(name)
+    _held_pages[holding] = response
+    return holding
+
+
+def leave_page(holding: http.client.HTTPConnection) -> None:
+    """Close a held page the way a closed tab does: its response and its connection both end.
+
+    Both, because each holds the socket: a socket whose response is still open keeps its descriptor,
+    so closing the `HTTPConnection` alone sends no FIN at all and the server goes on writing to a page
+    that is gone. (The same trap as `hold_page`'s, from the other side.)
+    """
+    held = _held_pages.pop(holding, None)
+    if held is not None:
+        held.close()
+    holding.close()
+
+
+def press_voice(name: str, on: bool = True) -> int:
+    """Press *name*'s voice button: the one request that takes her voice, or lets it go."""
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    connection.request(
+        "POST",
+        "/voice",
+        body=json.dumps({"page": name, "on": on}),
+        headers={"Content-Type": "application/json"},
+    )
+    status = connection.getresponse().status
+    connection.close()
+    return status
+
+
+def event_of(events, kind: str) -> dict:
+    """The next event of type *kind* on a page's stream, skipping everything else on it.
+
+    A page is handed what it missed when it connects -- the conversation, the model, what zrb can do
+    with it -- and a quiet stream pings, so a test waiting for one kind of event reads past the rest.
+    """
+    for _ in range(50):
+        event = next_event(events)
+        if event.get("type") == kind:
+            return event
+    raise AssertionError(f"no {kind} event in fifty lines")
+
+
+# Her voice, at the rate she was made at: the page configures its AudioContext from the header. A page
+# is her speaker only after pressing its voice button, so the test presses first -- exactly the order
+# the browser goes in (`startEars` claims, then asks).
+voice_page = hold_page("voice")
+assert press_voice("voice") == 204, "a page that pressed for her voice was refused"
 headers, body = listen_once(
-    "/audio/out",
+    "/audio/out?page=voice",
     len(SAID),
     lambda: post_audio("/say", SAID, {"X-Sample-Rate": "24000"}),
 )
@@ -3498,10 +3562,10 @@ assert post_audio("/say", SAID, {"X-Sample-Rate": "0"}) == 415  # no rate a voic
 saved_ping = server.audio.PING_SECONDS
 server.audio.PING_SECONDS = 0.05  # so a stream that ends is noticed inside this test
 try:
-    # A sentence at another rate opens a new stream: the one that is open ends rather than playing
-    # it at the old pitch, and what was made is carried to the reader that asks next.
+    # A sentence at another rate ends her stream: the page that has her asks again and reads the new
+    # rate, rather than playing the sentence at the old pitch. Her voice does not move for a rate.
     old = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-    old.request("GET", "/audio/out")
+    old.request("GET", "/audio/out?page=voice")
     old_response = old.getresponse()
     time.sleep(0.15)
     assert post_audio("/say", SAID, {"X-Sample-Rate": "22050"}) == 204
@@ -3511,8 +3575,12 @@ try:
     assert ended.strip(b"\x00") == b"" and len(ended) % 960 == 0  # 20 ms at 24 kHz
     old.close()
     fresh = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-    fresh.request("GET", "/audio/out")
+    fresh.request("GET", "/audio/out?page=voice")
     fresh_response = fresh.getresponse()
+    assert fresh_response.status == 200, (
+        f"the page that had her voice was refused its own stream: {fresh_response.status}"
+        f" owner={server.audio.outbound_owner()!r}"
+    )
     assert dict(fresh_response.getheaders())["X-Sample-Rate"] == "22050"
     assert fresh_response.read(len(SAID)) == SAID
     fresh.close()
@@ -3523,18 +3591,71 @@ try:
     assert body == b"\x00" * 640
 finally:
     server.audio.PING_SECONDS = saved_ping
+leave_page(voice_page)
 
 # The channel and its rate are one step, because the page configures itself from that header: a rate
-# read apart from the channel it describes is a sentence played at the wrong pitch. A sentence at
-# another rate rotates the channel, and the reader that asks next starts at the new rate rather than
-# naming the old one over the new blocks.
-old_channel, old_rate = server.audio.start_reading_outbound()
-assert old_rate == 22050, old_rate  # what the last sentence was made at
-server.audio.put_outbound(SAID, 24000)
-next_channel, next_rate = server.audio.start_reading_outbound()
-assert next_rate == 24000 and next_channel is not old_channel
+# read apart from the channel it describes is a sentence played at the wrong pitch. Asking is not
+# taking: a page that never pressed for her voice is not served it, and a rate change is not a hand.
+assert server.audio.start_reading_outbound("first") is None, (
+    "a page that never pressed for her voice was served it"
+)
+server.audio.claim_outbound("first")  # the press, and the only thing that takes her voice
+first, first_rate = server.audio.start_reading_outbound("first")
+assert first_rate == 22050, first_rate  # what the last sentence was made at
+server.audio.put_outbound(SAID, 24000)  # a sentence at another rate ends that stream
+assert first.take(0.05) is None, "the stream that ended kept reading"
+assert server.audio.outbound_owner() == "first", "a rate change moved her voice to another page"
+next_channel, next_rate = server.audio.start_reading_outbound("first")  # the page asks again
+assert next_rate == 24000 and next_channel is not first
 assert next_channel.take(1) == SAID  # carried over: the sentence made for the stream that asks
-assert old_channel.take(0.05) is None  # and the reader it replaced is left with nothing
+
+# One page has her voice at a time, and the page that lost her is served nothing: its stream ends, so
+# a re-ask would take her straight back from the page whose button was just pressed.
+server.audio.claim_outbound("laptop")
+laptop_voice, _ = server.audio.start_reading_outbound("laptop")
+assert server.audio.outbound_owner() == "laptop"
+server.audio.claim_outbound("phone")
+assert server.audio.outbound_owner() == "phone", "a page that pressed for her voice did not take it"
+assert server.audio.start_reading_outbound("laptop") is None, (
+    "the page that lost her voice was served it anyway, so its re-ask would take her straight back"
+)
+assert laptop_voice.take(0.05) is None, "the page that lost her voice was left reading it"
+assert laptop_voice.ended, "the page that lost her voice was not told its stream was over"
+
+# What the page that lost her had not played goes to the page that took it, to finish.
+server.audio.put_outbound(SAID, 24000)
+server.audio.put_outbound(SAID, 24000)
+assert laptop_voice.take(1) == SAID  # the page that had her voice played one block ...
+server.audio.claim_outbound("carrying-on")  # ... and another page pressed for it
+taker, _ = server.audio.start_reading_outbound("carrying-on")
+assert taker.take(0.05) == SAID, "what the page that lost her voice had not played was dropped"
+assert laptop_voice.take(0.05) is None  # and the displaced page has nothing left to play
+
+# Pressing off is how her voice leaves a page that is still here, and what nobody played is dropped:
+# the page that presses next does not come back to the middle of somebody else's sentence.
+server.audio.put_outbound(SAID, 24000)  # one block nobody played
+assert server.audio.release_outbound("carrying-on") is True, "a page could not let her voice go"
+assert server.audio.outbound_owner() is None, "a page that let her voice go still holds it"
+assert server.audio.release_outbound("carrying-on") is False, "a page let go of her voice twice"
+assert server.audio.start_reading_outbound("carrying-on") is None, (
+    "a page that let her voice go was served it again, so a page could re-take her after a press off"
+)
+server.audio.claim_outbound("later")
+later, _ = server.audio.start_reading_outbound("later")
+assert later.take(0.1) is None, (
+    "a page that pressed after a release was played the last page's unfinished sentence"
+)
+server.audio.release_outbound("later")
+
+# And when nobody held her, nothing was being heard, so a press starts at now rather than at the tail
+# of a sentence said into an empty room.
+server.audio.put_outbound(SAID, 24000)
+server.audio.claim_outbound("fresh")
+fresh_voice, _ = server.audio.start_reading_outbound("fresh")
+assert fresh_voice.take(0.1) is None, (
+    "a page that pressed while nobody had her was played a sentence from the past"
+)
+server.audio.release_outbound("fresh")
 
 # The cap is a length of audio, not a number of blocks: the page sends a tenth of a second at a time,
 # and a count of blocks held a fifth of a second rather than the two seconds it promises -- so a
@@ -3554,24 +3675,163 @@ channel.put(b"\x00" * 200_000)
 channel.put(block)
 assert channel.drain() == [block]
 
-# And the reader is told the moment its stream is replaced, rather than at the end of its own read
-# timeout: the page asks again as soon as this response ends, so fifteen seconds of waiting here is
-# fifteen seconds of silence in the middle of a conversation.
+# And the reader is told the moment its stream ends, rather than at the end of its own read timeout:
+# the page asks again as soon as this response ends, so fifteen seconds of waiting here is fifteen
+# seconds of silence in the middle of a conversation.
 saved_ping = server.audio.PING_SECONDS
-server.audio.PING_SECONDS = 15.0  # the read that a replaced stream must not have to wait out
+server.audio.PING_SECONDS = 15.0  # the read that an ended stream must not have to wait out
 try:
+    stale_page = hold_page("stale")
+    assert press_voice("stale") == 204
     stale = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
-    stale.request("GET", "/audio/out")
+    stale.request("GET", "/audio/out?page=stale")
     stale_response = stale.getresponse()
+    assert stale_response.status == 200
     time.sleep(0.15)  # the stream is the reader before anything is said
     started = time.monotonic()
     assert post_audio("/say", SAID, {"X-Sample-Rate": "16000"}) == 204
     ended = stale_response.read()  # to the end of the response, which the rate change ends
-    assert time.monotonic() - started < 1.0  # ended because it was replaced, not by a timeout
+    assert time.monotonic() - started < 1.0  # ended because the rate changed, not by a timeout
     assert ended.strip(b"\x00") == b""  # and nothing of the new sentence at the old pitch
     stale.close()
+    leave_page(stale_page)
+    assert press_voice("stale", on=False) == 204  # her voice is nobody's again, before the next test
 finally:
     server.audio.PING_SECONDS = saved_ping
+
+# Two pages over real HTTP, each holding its event stream first: the phone presses and takes her from
+# the laptop, the laptop's stream ends, and it is told whose she is now -- a page left to find out by
+# asking again would take her straight back, which is why asking is not taking.
+assert server.audio.outbound_owner() is None, "a page from an earlier test still has her voice"
+server.audio.put_outbound(b"", 24000)  # the rate the pages speak at, with nothing waiting
+laptop_events, laptop_told = open_page("laptop")
+assert press_voice("laptop") == 204, "the page that pressed for her voice was refused"
+told = event_of(laptop_told, "speaker")
+assert told["page"] == "laptop", (
+    f"the page that pressed for her voice was not told it has her: {told}"
+)
+laptop = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+laptop.request("GET", "/audio/out?page=laptop")
+laptop_response = laptop.getresponse()
+assert laptop_response.status == 200, "the page that pressed for her voice was served nothing"
+phone_events, phone_told = open_page("phone")
+# A page that opens while another one has her is told, or its row reads as a choice nobody made.
+assert event_of(phone_told, "speaker")["page"] == "laptop", (
+    "a page that opens while another has her voice is not told, so its row reads as nobody's"
+)
+assert press_voice("phone") == 204
+phone = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+phone.request("GET", "/audio/out?page=phone")
+phone_response = phone.getresponse()
+assert phone_response.status == 200
+assert event_of(laptop_told, "speaker")["page"] == "phone", (
+    "the page that lost her voice was not told, so it would ask again and take it back"
+)
+again = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+again.request("GET", "/audio/out?page=laptop")  # the displaced page's own re-ask
+again_response = again.getresponse()
+assert again_response.status == 409, "the page that lost her voice could ask for it back"
+again_response.read()
+again.close()
+time.sleep(0.15)  # the phone is her reader before anything is said
+assert post_audio("/say", SAID, {"X-Sample-Rate": "24000"}) == 204
+assert phone_response.read(len(SAID)) == SAID, "the page that pressed for her voice was not served"
+ended = laptop_response.read()  # to the end of the response, which being displaced ends
+assert ended.strip(b"\x00") == b"", "the page that lost her voice played on beside the one that took it"
+phone.close()
+laptop.close()
+
+# A page that opens and never pressed is refused her stream, and told where her voice is.
+quiet_events, quiet_told = open_page("quiet")
+assert event_of(quiet_told, "speaker")["page"] == "phone", (
+    "a page that opens while another has her voice is not told where it is"
+)
+quiet = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+quiet.request("GET", "/audio/out?page=quiet")
+quiet_response = quiet.getresponse()
+assert quiet_response.status == 409, "a page that never pressed for her voice was served it"
+quiet_response.read()
+quiet.close()
+assert server.audio.outbound_owner() == "phone", "a page that never pressed took her voice"
+
+# Pressing off lets her go, and every page is told -- or a page left reading "voice elsewhere" names
+# a page that stopped.
+assert press_voice("phone", on=False) == 204
+assert server.audio.outbound_owner() is None, "a page that pressed her voice off still holds it"
+assert event_of(laptop_told, "speaker")["page"] == "", (
+    "the pages were not told that her voice was let go"
+)
+leave_page(quiet_events)
+leave_page(phone_events)
+
+# A page whose tab closes lets her voice go: a closed tab cannot press its own off, and the pages left
+# behind would otherwise be answered 409 by a page nobody is looking at.
+stalled = hold_page("stalled")
+assert press_voice("stalled") == 204
+stalled_audio = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+stalled_audio.request("GET", "/audio/out?page=stalled")
+assert stalled_audio.getresponse().status == 200
+leave_page(stalled)  # the tab closes: its stream ends, and the server finds it at its next write
+deadline = time.monotonic() + 10
+while server.audio.outbound_owner() == "stalled" and time.monotonic() < deadline:
+    server.broadcast(json.dumps({"type": "speaker", "page": "stalled"}))  # a write, which finds it
+    time.sleep(0.1)
+assert server.audio.outbound_owner() != "stalled", (
+    "a page whose event stream ended kept her voice, and every other page is refused by it"
+)
+stalled_audio.close()
+leave_page(laptop_events)
+
+# The page side: it names itself in the stream it asks for, claims her voice before asking, and stops
+# when the answer says her voice is elsewhere.
+pump = audio_js[audio_js.index("async function pump("):audio_js.index("function reaskEars()")]
+assert "/audio/out?page=${encodeURIComponent(page)}" in pump, (
+    "the page asks for her voice without saying which page it is, so the answer is nobody's"
+)
+assert "res.status === 409" in pump and "stopEars();" in pump, (
+    "a page refused as another page's keeps asking, which is asking for a stream it will not get"
+)
+assert "fetch('/voice'" not in pump, (
+    "a re-ask claims her voice, so a stream that ended takes her back from the page a hand pressed"
+)
+starting = audio_js[audio_js.index("function startEars()"):audio_js.index("function stopEars()")]
+assert "press(true)" in starting and starting.index("press(true)") < starting.index("pump("), (
+    "the page asks for her stream before claiming her voice, which the server answers 409"
+)
+stopping = audio_js[audio_js.index("function stopEars()"):audio_js.index("function speakerIs(")]
+assert "press(false)" in stopping, "a page that turns her voice off keeps holding it"
+assert "presses = sent.catch" in audio_js, (
+    "the press and the release can arrive out of order, which leaves her voice with a silent page"
+)
+telling = audio_js[audio_js.index("function speakerIs("):audio_js.index("function rebuildEars(")]
+assert "stopEars()" in telling and "pump(" not in telling and "startEars(" not in telling, (
+    "a page told her voice is another page's asks for it again, which takes it straight back"
+)
+assert "if (hearing) stopEars();" in telling and "else changed();" in telling, (
+    "a page whose own voice is off never learns that her voice went to another page"
+)
+assert "page: pageId," in page, (
+    "the page's audio is never told the page's own name, so the out stream cannot be its own"
+)
+assert "audio.speakerIs(typeof msg.page === 'string' ? msg.page : '');" in page, (
+    "the page ignores the event that says whose her voice is, so a displaced page plays the next "
+    "sentence over the page whose button was pressed"
+)
+assert "'voice elsewhere'" in page, (
+    "a page silenced by another page's press reads as a page whose voice was turned off"
+)
+assert "audio.claim_outbound(page)" in server_py and "audio.release_outbound(page)" in server_py, (
+    "the server has no press to claim her voice with and no press to let her go"
+)
+assert "audio.start_reading_outbound(page)" in server_py, (
+    "the server serves her voice to whoever asked, so the pages trade her on every re-ask"
+)
+assert '_status_reason("voice elsewhere")' in server_py, (
+    "the page that lost her voice is given her stream anyway"
+)
+assert "_tell_pages_speaker()" in server_py, (
+    "the server hands her voice over without telling the page that lost it"
+)
 
 # And the server itself, on the port that is already open above: guarded now, unguarded again after.
 def guarded(path, headers=None):
