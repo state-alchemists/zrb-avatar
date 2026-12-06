@@ -79,8 +79,8 @@ def post(message: dict) -> None:
 def window() -> list[str] | None:
     """The window program: ZRB_AVATAR_APP, the Windows build from WSL, the macOS app, or
     Electron from a source checkout. None: open a browser instead."""
-    if config.env_get("APP"):
-        return [os.environ["ZRB_AVATAR_APP"]]
+    if app := config.env_get("APP"):
+        return [app]
     if "microsoft" in platform.uname().release.lower():
         exe = Path(
             f"/mnt/c/Users/{getpass.getuser()}/AppData/Local/zrb-avatar/zrb-avatar.exe"

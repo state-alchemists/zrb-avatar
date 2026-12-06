@@ -58,3 +58,10 @@ def test_help_prints_usage_and_starts_nothing() -> None:
     assert started == []
     assert "zrb-avatar status" in said
     assert "--version" in said
+
+
+def test_window_honours_custom_env_prefix(monkeypatch) -> None:
+    monkeypatch.setenv("_ZRB_ENV_PREFIX", "ACME")
+    monkeypatch.delenv("ZRB_AVATAR_APP", raising=False)
+    monkeypatch.setenv("ACME_AVATAR_APP", "/opt/acme-avatar")
+    assert cli.window() == ["/opt/acme-avatar"]
