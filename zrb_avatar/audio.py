@@ -342,6 +342,10 @@ def release_outbound(page_id: str) -> bool:
         if _outbound is not None:
             _outbound.close()  # the stream is told now, rather than at the end of a read timeout
             _outbound = None
+        # And what a stream that ended had handed back: those frames are the end of this page's
+        # sentence, and the page that presses next was not there for it. Left in place, they would be
+        # drained into the next page's stream as hers (review of #53).
+        _waiting_outbound.drain()
         _outbound_owner = None
         return True
 

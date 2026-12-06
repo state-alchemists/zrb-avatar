@@ -1174,6 +1174,27 @@ def _key_matches(page: str, key: str) -> bool:
         )
 
 
+def _join_page(page: str, key: str) -> str | None:
+    """The key *page*'s stream may use, or None when that name is already somebody else's.
+
+    An id is a name, and a name can be repeated by anybody who learns it -- which is what
+    would make the key mean nothing: a caller could register a second stream under the
+    same id and be handed a key of its own that `_key_matches` would then accept (review
+    of #53). The first stream to take an id mints its key; a second may join only by
+    presenting that key, which is what a page reconnecting after a network's moment
+    does, and what a caller who merely knows the name cannot.
+
+    Called with `_lock` held.
+    """
+    held = {
+        _page_keys.get(client, "") for client, named in _page_ids.items() if named == page
+    }
+    held.discard("")
+    if not held:
+        return secrets.token_urlsafe(18)
+    return key if key in held else None
+
+
 
 def _last_refusal(waiting: dict) -> str:
     """The most recent sentence a page gave for having no photo.
@@ -2526,17 +2547,30 @@ class Handler(BaseHTTPRequestHandler):
         # can be asked of the page that named the camera rather than of every page in the room.
         page = query.get("page", [""])[0]
         chosen = None if shows else chosen_model()
-        key = ""  # this stream's secret, minted below and handed back with the headers and the first event
+        # The key a reconnecting page sends back: a page that lost its stream rejoins the id it
+        # already has, and presenting its key is what says the name is still its own.
+        asked = query.get("key", [""])[0]
+        key = ""  # this stream's secret, and what a page that rejoins its own id keeps using
         # What it missed, and joining the pages that hear what comes next, are one step: a held pose
         # (or a release) arriving between them would be in neither, and a reload would stand her up
         # in the middle of a thought — or bring back a posture she had already let go of.
+        with _lock:
+            if page:
+                key = _join_page(page, asked)
+        if page and key is None:
+            # Somebody else already holds that name (review of #53).
+            return self.send_error(
+                403,
+                _status_reason(
+                    "that page id is held by a live stream, and rejoining it needs that stream's key"
+                ),
+            )
         with _lock:
             _clients.add(client)
             if page:
                 _page_ids[client] = page
                 # Before the replay, because the page has to hold this key before it can press for
                 # her voice, and the replay is the first thing it reads.
-                key = secrets.token_urlsafe(18)
                 _page_keys[client] = key
                 client.put(json.dumps({"type": "page-key", "key": key}))
             if shows:

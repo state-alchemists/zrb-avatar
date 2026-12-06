@@ -1304,6 +1304,40 @@ JPEG = b"\xff\xd8\xff\xe0a phone's photo, near enough"
 saved_frame_seconds = server.FRAME_SECONDS
 server.FRAME_SECONDS = 2.0
 
+_page_keys: dict[str, str] = {}
+
+
+def page_key(name: str) -> str:
+    """The secret *name*'s event stream was opened with.
+
+    The id a page sends is a name it chose, so the server also mints a key for that page's stream and
+    asks for it on `/voice` and `/audio/out`: being here is not the same as being that page (review of
+    #53). A page reads it from the first event on its stream; a test reads it from the header, which
+    carries the same value. It is defined up here because the camera tests below open a page's stream
+    more than once, the way a reconnecting page does.
+    """
+    return _page_keys.get(name, "")
+
+
+def open_stream(name: str) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse]:
+    """Open *name*'s event stream, presenting the key its earlier stream was opened with.
+
+    A page that reconnects rejoins the id it already has by presenting that key: the server does not
+    let a second stream take a name a live one holds without it, or the key would prove nothing
+    (review of #53). A test that opens the same page twice is doing what a reconnect does.
+    """
+    path = f"/events?page={name}"
+    if page_key(name):
+        path += f"&key={page_key(name)}"
+    holding = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    holding.request("GET", path)
+    response = holding.getresponse()
+    key = response.getheader("X-Page-Key") or ""
+    if key:
+        _page_keys[name] = key  # a stream that had to be minted afresh says so here
+    return holding, response
+
+
 
 def photographer(answer, wait=0.0, name=''):
     """A page: joins the event stream, then answers the first frame request with *answer*.
@@ -1312,9 +1346,12 @@ def photographer(answer, wait=0.0, name=''):
     page that names itself says so on its stream, which is how the server knows which page has
     which camera: two pages are normal now -- a laptop and a phone.
     """
-    page = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-    page.request("GET", f"/events?page={name}" if name else "/events")
-    events = page.getresponse()
+    if name:
+        page, events = open_stream(name)
+    else:  # a page that names itself is one the server can ask for a camera by name
+        page = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        page.request("GET", "/events")
+        events = page.getresponse()
     while True:
         line = events.readline().decode()
         if line.startswith("data: ") and '"frame"' in line:
@@ -1487,12 +1524,17 @@ client.request(
 assert client.getresponse().status == 204
 assert "a camera that left" in server.page_cameras()
 leaving.close()  # gone without saying anything, which is how a closed tab goes
-# The server finds a page that has gone by writing to it, so it has to be written to twice: the
-# first write goes out unanswered and the second meets the reset.
-for _ in range(3):
+# The server finds a page that has gone by writing to it, and a write into a closed socket only meets
+# the reset after the one that fills the buffer -- so this waits for that write rather than counting
+# three of them. A runner that is slow to schedule the page's thread is a runner where three was not
+# enough: it failed on two of six platforms (review of #53).
+deadline = time.monotonic() + 10
+while "a camera that left" in server.page_cameras() and time.monotonic() < deadline:
     server.broadcast(json.dumps({"type": "state", "value": "idle"}))
     time.sleep(0.15)
-assert "a camera that left" not in server.page_cameras()
+assert "a camera that left" not in server.page_cameras(), (
+    "a page that closed was never noticed, so its camera names stayed in the room"
+)
 
 # The watcher: a player's line becomes a music event, and the state is only sent when it changes.
 server.set_music(False)
@@ -3289,33 +3331,13 @@ finally:
     server.audio.PING_SECONDS = voice_ping
 
 
-_page_keys: dict[str, str] = {}
-
-
-def page_key(name: str) -> str:
-    """The secret *name*'s event stream was opened with.
-
-    The id a page sends is a name it chose, so the server also mints a key for that page's stream and
-    asks for it on `/voice` and `/audio/out`: being here is not the same as being that page (review of
-    #53). A page reads it from the first event on its stream; a test reads it from the header, which
-    carries the same value.
-    """
-    return _page_keys.get(name, "")
-
-
 def open_page(name: str) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse]:
     """Open *name*'s event stream: the connection that is the page's presence, and its response.
 
     The response is what the page is told through, line by line, so a test that is about being told
     something needs it; one that only needs the page to be here uses `hold_page`.
     """
-    holding = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-    holding.request("GET", f"/events?page={name}")
-    response = holding.getresponse()
-    key = response.getheader("X-Page-Key") or ""
-    if key:
-        _page_keys[name] = key
-    return holding, response
+    return open_stream(name)
 
 
 _held_pages: dict[http.client.HTTPConnection, http.client.HTTPResponse] = {}
@@ -3841,6 +3863,39 @@ assert server.audio.outbound_owner() == held_by, "a borrowed id took her voice f
 assert claim_voice("keyed") == 204, "the page that opened the stream was refused its own press"
 claim_voice("keyed", on=False)  # and lets it go again, as this file's next block assumes
 keyed.close()
+
+# And a name is one page's at a time: a caller who knows an id cannot register a second stream under
+# it and be handed a key of its own, which would make the key mean nothing (review of #53). The page
+# that owns the id rejoins by presenting the key it already holds -- that is a reconnect.
+taken = hold_page("taken")
+stolen = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+stolen.request("GET", "/events?page=taken")
+assert stolen.getresponse().status == 403, "a second stream took an id a live stream already held"
+stolen.close()
+rejoined = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+rejoined.request("GET", f"/events?page=taken&key={page_key('taken')}")
+rejoined_response = rejoined.getresponse()
+assert rejoined_response.status == 200, "the page that owns an id could not rejoin its own stream"
+assert rejoined_response.getheader("X-Page-Key") == page_key("taken"), (
+    "a page that rejoined its own stream was handed a different key"
+)
+taken.close()
+rejoined.close()
+
+# What a page had not played belongs to the page that was listening when it was said: a stream that
+# ends hands its frames back for that page to pick up, and a page that lets her go drops them rather
+# than leaving them for whoever presses next (review of #53).
+server.audio.claim_outbound("ending")
+ending, _ = server.audio.start_reading_outbound("ending")
+ending.put(b"stale")
+server.audio.end_reading_outbound("ending", ending)
+assert server.audio.release_outbound("ending"), "the page that had her voice could not let it go"
+server.audio.claim_outbound("later")
+later, _ = server.audio.start_reading_outbound("later")
+assert later.take(0.1) is None, (
+    "a page that pressed after a release was played the last page's unfinished sentence"
+)
+server.audio.release_outbound("later")
 
 
 # And a stream whose end arrives after the same page has asked again -- a page reconnecting, or one

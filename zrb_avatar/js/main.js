@@ -1145,13 +1145,27 @@ function onEvent({ data }) {
 }
 // The server's events, telling it which model we show (so a new model reconnects). Losing it
 // means face.py restarted: reload to pick up new models, animations and code.
+//
+// The reconnect is this page's own rather than the `EventSource`'s: the id above is a name this page
+// chose, and the server will not let a second stream take a name a live stream already holds unless
+// it presents that stream's key (`_join_page`). This page holds its key in memory, so it can present
+// it -- but only if the retry is built after the key has arrived, which the `EventSource`'s own
+// automatic retry of the same URL is not.
+let eventsLost = false;
 function connect(name) {
   events?.close();
-  let lost = false;
-  events = new EventSource(`events?model=${encodeURIComponent(name)}&page=${encodeURIComponent(pageId)}`);
-  events.onmessage = onEvent;
-  events.onerror = () => { lost = true; setStatusLine('disconnected'); };
-  events.onopen = () => { if (lost) location.reload(); };
+  const page = encodeURIComponent(pageId);
+  const key = pageKey ? `&key=${encodeURIComponent(pageKey)}` : '';
+  const mine = new EventSource(`events?model=${encodeURIComponent(name)}&page=${page}${key}`);
+  events = mine;
+  mine.onmessage = onEvent;
+  mine.onerror = () => {
+    eventsLost = true;
+    setStatusLine('disconnected');
+    mine.close();  // a closed stream is not one the browser retries behind this page's back
+    setTimeout(() => { if (events === mine) connect(name); }, 1000);
+  };
+  mine.onopen = () => { if (eventsLost) location.reload(); };
 }
 
 // Actions whose full-body motion looks awkward if her eyes stay glued to the camera.
