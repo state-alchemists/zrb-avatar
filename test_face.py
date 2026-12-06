@@ -3820,9 +3820,11 @@ assert server.audio.outbound_owner() == held_by, "a refused page took her voice 
 
 # An id is one page's own token, so a second stream under it is that page asking again -- a network's
 # moment, a woken screen -- and the newest stream is the one the id names from then on. The older one
-# is dropped rather than left feeding beside it, which is how two streams came to answer for a single
-# page (review of #53's duplicate-id finding). And asking again keeps her voice: a stream that ends is
-# not a hand letting go.
+# is ended rather than left feeding beside it, which is how two streams came to answer for a single
+# page (review of #53's duplicate-id finding), and ended there and then rather than at the ping that
+# would have noticed it: a replaced stream that sleeps out its timeout is a thread and a socket held
+# for a page already being served (the review's second finding). And asking again keeps her voice: a
+# stream that ends is not a hand letting go.
 taken = hold_page("taken")
 assert claim_voice("taken") == 204, "a page that pressed for her voice was refused"
 again, again_events = open_page("taken")
@@ -3830,6 +3832,11 @@ assert again_events.status == 200, "the page that owns an id could not rejoin it
 with server._lock:
     holders = [client for client, named in server._page_ids.items() if named == "taken"]
 assert len(holders) == 1, "an id was held by two streams at once"
+replaced_at = time.monotonic()
+_held_pages[taken].read()  # returns at the end of that stream: the page said it once more
+assert time.monotonic() - replaced_at < 5, (
+    "a stream a newer one replaced ended only at its next ping, not when it was replaced"
+)
 assert server.audio.outbound_owner() == "taken", "a page asking again for its stream lost her voice"
 assert claim_voice("taken", on=False) == 204, "the page that pressed her voice off was refused"
 assert server.audio.outbound_owner() is None, "a page that pressed her voice off still holds it"

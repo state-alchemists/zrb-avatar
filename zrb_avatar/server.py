@@ -342,6 +342,10 @@ _page_ids: dict[queue.Queue, str] = {}
 # and every seam between them was a way to lose one: a release that forgot its key, a name two
 # streams could both take, a reconnect that arrived before its key did (review of #53). One value,
 # the same one in the stream's query and in every claim, names the page and nothing else can.
+# What a stream's loop sees when a newer stream has taken its page. It is put in that stream's queue
+# so it ends there and then, rather than at the next write that fails -- which is a ping away, up to
+# fifteen seconds of a thread and a socket held for a page that is already being served (review of #53).
+_STREAM_REPLACED = object()
 # The question a page is showing, and the answer it takes: one at a time, because zrb asks one at a
 # time and a second question replaces the first. Kept here rather than in the pages because it is one
 # question for the whole room -- a reload must come back to the panel that is up (`_replay`), and an
@@ -2505,14 +2509,15 @@ class Handler(BaseHTTPRequestHandler):
         # A stream that arrives under an id another stream holds is that same page asking again -- a
         # network's moment, a woken screen -- because the id is the page's own token and there is no
         # other holder of it. The newer stream is the one the id names from then on, and the older is
-        # dropped here rather than left for its next failed write to notice: it keeps its socket and
-        # is fed nothing, so the two streams cannot answer for the same page.
+        # ended here rather than left for its next write to notice: it is told in its own queue, so
+        # its thread and socket are gone now instead of at the next ping.
         with _lock:
             if page:
                 for older in [c for c, named in _page_ids.items() if named == page]:
                     _clients.discard(older)
                     _page_ids.pop(older, None)
                     _showing.pop(older, None)
+                    older.put(_STREAM_REPLACED)
             _clients.add(client)
             if page:
                 _page_ids[client] = page
@@ -2535,10 +2540,14 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             while True:
                 try:
-                    line = f"data: {client.get(timeout=15)}\n\n"
+                    message = client.get(timeout=15)
                 except queue.Empty:
-                    line = ": ping\n\n"  # notices a closed page
-                self.wfile.write(line.encode())
+                    frame = ": ping\n\n"  # notices a closed page
+                else:
+                    if message is _STREAM_REPLACED:
+                        break  # a newer stream speaks for this page now: this one is over
+                    frame = f"data: {message}\n\n"
+                self.wfile.write(frame.encode())
                 self.wfile.flush()
         except OSError:
             pass
