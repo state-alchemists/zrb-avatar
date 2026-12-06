@@ -1,7 +1,8 @@
 // The page's ears and mouth: the microphone in this browser on its way to zrb, and her voice out of
-// the speaker beside it. A page that does this is the only microphone and the only speaker zrb has
-// (`audio.py` says so), which is why there is one format up — 16 kHz mono 16-bit, refused at any
-// other — and one stream down, at whatever rate she happened to be made at.
+// the speaker beside it. One format up — 16 kHz mono 16-bit, refused at any other — and one stream
+// down, at whatever rate she happened to be made at. Her voice is one page's at a time: the page
+// whose voice button was pressed holds it (`press`), and the pages that are not that one are told
+// so (`speakerIs`) and stop asking.
 //
 // Nothing here starts on load. A microphone, an AudioContext and a sound are all held back until the
 // page has been touched, and a refusal reads as a broken page rather than as a browser doing its
@@ -179,14 +180,16 @@ async function contextAt(rate) {
   return context;
 }
 
-// `onState({mic, starting, ears, blocked, error})` on every change of either switch and on every refusal,
-// so a page can show what happened without asking; it may be left out. Callers hold what they return:
-// startMic and stopMic, startEars and stopEars, or both at once with stop().
-export function createAudio({ onState } = {}) {
-  let listening = false, hearing = false, error = '';
+// `onState({mic, starting, ears, elsewhere, blocked, error})` on every change of either switch and on
+// every refusal, so a page can show what happened without asking; it may be left out. `page` is this
+// page's own name: her voice is one page's at a time, so both the press and the stream say whose.
+// Callers hold what they return: startMic and stopMic, startEars and stopEars, or both with stop().
+export function createAudio({ onState, page = '' } = {}) {
+  let listening = false, hearing = false, elsewhere = false, error = '';
+  // "Another page has her voice", said by the server; it stays until a press here claims her.
   // The speaker's graph exists and the switch is on, but the browser has not let it run: a context made
   // outside a press answers `resume()` and stays suspended, silently, until a real gesture. The page has
-  // to be able to say which of those two it is holding -- a voice remembered across a reload lands here
+  // to be able to say which of those two it is holding -- a graph made again after a wake lands here
   // on a browser with no press to spare -- so the state is watched rather than assumed.
   let blocked = false;
   // Where the microphone's blocks go and what ends them, set with the request and cleared with it,
@@ -208,7 +211,9 @@ export function createAudio({ onState } = {}) {
   // a press with nothing to show for that wait reads as a button that did not take the press. It is
   // the same reason a release before the wait ends cancels it (see the talk button): the press is the
   // whole of the microphone's life here, so it has to look alive from the first moment of it.
-  const changed = () => onState?.({ mic: listening, starting: micStarting, ears: hearing, blocked, error });
+  const changed = () => onState?.({
+    mic: listening, starting: micStarting, ears: hearing, elsewhere, blocked, error,
+  });
   // Said out loud rather than swallowed: a microphone the browser refused has to look like a
   // refusal, not like a switch that does nothing. Only when it is something new, since a reader
   // retrying once a second would otherwise say it once a second.
@@ -456,12 +461,38 @@ export function createAudio({ onState } = {}) {
     }
   }
 
-  // The out stream, asked for again for as long as the ears are on. A failure is a second's pause and
-  // another ask: the server may be restarting, and only stopEars ends this.
+  // A press and the release that undoes it are two requests from one page, and the wire promises
+  // nothing about their order: a release that overtook its own claim would leave her voice with a
+  // page whose ears are already off, and every other page answered 409 until that tab closed. They
+  // leave here one behind the other, so the server sees them in the order this page made them.
+  // `keepalive` on the release, because the last press may be the last thing this page does.
+  let presses = Promise.resolve();
+  function press(on) {
+    const body = JSON.stringify({ page, on });
+    const sent = presses.then(() => fetch('/voice', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      keepalive: !on,
+    }));
+    presses = sent.catch(() => {}); // one failure does not stop the press after it
+    return sent;
+  }
+
+  // Her stream, asked for again for as long as the ears are on. A failure is a second's pause and
+  // another ask: the server may be restarting, and only stopEars ends this. Nothing here claims --
+  // the answer is one long read that ends when her voice moves or her rate changes, and a page that
+  // claimed on the way back would take her from the page whose button was just pressed.
   async function pump(signal, generation) {
+    const asking = `/audio/out?page=${encodeURIComponent(page)}`;
     while (!signal.aborted) {
       try {
-        const res = await fetch('/audio/out', { signal, cache: 'no-store' });
+        const res = await fetch(asking, { signal, cache: 'no-store' });
+        if (res.status === 409) {
+          elsewhere = true; // "voice elsewhere" rather than a mute somebody chose
+          stopEars();
+          return;
+        }
         if (!res.ok || !res.body) {
           failed(`audio out: ${res.status}`);
           await wait(RETRY);
@@ -489,11 +520,12 @@ export function createAudio({ onState } = {}) {
   }
 
   // On, inside the press that asked for it: the graph is made here, while the key event is still
-  // being handled, and only then is the stream asked for behind it. A rejection reaches the page's
-  // status line through `failed` -- the point of the whole arrangement is that a page which cannot
-  // play says so rather than sitting there reporting that it is listening.
+  // being handled, and her voice is claimed before the stream is asked for -- the stream is served to
+  // the page that holds her and to no other, so asking first would be asking for a 409. A rejection
+  // reaches the page's status line through `failed`: a page which cannot play says so rather than
+  // sitting there reporting that it is listening.
   function startEars() {
-    if (hearing) return;
+    if (hearing) return rebuildEars(); // a graph the browser is holding is what the press is for
     let context;
     try {
       context = contextNow();
@@ -501,19 +533,25 @@ export function createAudio({ onState } = {}) {
       return failed(`speaker: ${e.message || 'did not start'}`); // no graph at all: said, not swallowed
     }
     hearing = true;
+    elsewhere = false; // a press here claims her, which the server confirms by telling every page
     error = '';
     earsContext = context;
     const generation = ++earsGeneration;
     earsAbort = new AbortController();
+    const signal = earsAbort.signal;
     changed();
-    // Not awaited: it reads until stopEars aborts it. Caught all the same, so a page whose own
-    // onState throws does not take the stream down with it.
-    pump(earsAbort.signal, generation).catch(() => {});
+    press(true).then(() => {
+      if (!signal.aborted) pump(signal, generation).catch(() => {});
+    }, e => {
+      if (signal.aborted) return; // the press was taken back while the claim was in flight
+      stopEars();
+      failed(`voice: ${e.message || 'could not be claimed'}`);
+    });
   }
 
-  // Off: the response is one long read that only the page can end, so it is aborted, and the graph is
-  // closed a moment after it, since an idle one still holds this device's audio session. The
-  // generation says the graph being closed is the one any pending start was opening.
+  // Off: her voice is let go, the response -- one long read that only the page can end -- is aborted,
+  // and the graph is closed a moment after it, since an idle one still holds this device's audio
+  // session. The generation says the graph being closed is the one any pending start was opening.
   function stopEars() {
     if (!hearing) return;
     hearing = false;
@@ -524,7 +562,52 @@ export function createAudio({ onState } = {}) {
     earsContext?.close().catch(() => {}); // an idle graph still holds this device's audio session
     earsNode = earsContext = null;
     blocked = false; // nothing is left to be held: there is no graph
+    press(false).catch(() => {}); // behind any press still on its way, so the newest state stands
     changed();
+  }
+
+  // The `speaker` event names the page that holds her voice, or nobody (an empty id). It is a label
+  // for a page that is not hearing her -- where her voice went, or that it is nobody's again -- and
+  // it never touches a stream that is running. A page that is reading her needs no telling: her
+  // stream ends when her voice moves, and the 409 it is answered when it asks again is what stops it.
+  // Acting here instead would race the page's own press: a claim still on its way arrives after the
+  // event that ran ahead of it, and the release this page sent on the strength of that event would
+  // take her from the page whose claim did land (review of #54).
+  function speakerIs(owner) {
+    if (hearing) return; // its own stream's answer stops it, and says why
+    if (!owner) {
+      if (!elsewhere) return;
+      elsewhere = false;
+      changed();
+      return;
+    }
+    if (owner === page) return; // her voice is this page's already: nothing to say about it
+    elsewhere = true;
+    changed();
+  }
+
+  // The graph a browser will not resume is made again with the switch untouched: her voice is still
+  // this page's, so nothing is pressed and nothing is let go. A reader that claimed on its way back
+  // would take her from the page a hand had moved her to, and a release would give her up on a
+  // screen that only dimmed.
+  function rebuildEars() {
+    if (!hearing) return;
+    let context;
+    try {
+      context = contextNow();
+    } catch (e) {
+      stopEars();
+      return failed(`speaker: ${e.message || 'did not start'}`);
+    }
+    earsAbort?.abort(); // the stream it was reading ends with the graph it played into
+    earsNode?.disconnect();
+    earsContext?.close().catch(() => {});
+    earsNode = null;
+    earsContext = context;
+    const generation = ++earsGeneration;
+    earsAbort = new AbortController();
+    changed();
+    pump(earsAbort.signal, generation).catch(() => {});
   }
 
   // A phone that dims its screen suspends these graphs rather than refusing them: the screen
@@ -572,8 +655,7 @@ export function createAudio({ onState } = {}) {
       await context.resume().catch(() => {});
       if (earsContext !== context) return; // a press owns her voice by now: not this return's work
       if (context.state === 'running') return reaskEars(); // alive: what is missing is the stream
-      stopEars();
-      startEars(); // nothing left to keep: a press's own arrangement, made without a press
+      rebuildEars(); // nothing left to keep: a graph made again, and her voice still this page's
       // Said rather than guessed: this is the one path a browser may refuse, and the status line is
       // where that has to show up rather than in a report of "no sound" with nothing behind it. A
       // rebuild that failed outright left no graph at all, which is already on that line.
@@ -600,6 +682,7 @@ export function createAudio({ onState } = {}) {
     toggleMic,
     startEars,
     stopEars,
+    speakerIs,
     // Both at once, for a page going away: off then means off in both directions.
     stop() {
       stopMic();

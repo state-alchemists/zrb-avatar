@@ -320,7 +320,8 @@ const viewRun = Math.random().toString(36).slice(2);
 let viewSeq = 0;
 // This page's own name, which is the run above: a reload is a new page with a new run, and the
 // server keeps each page's camera names by it, so a photo is asked of the page that has the camera
-// rather than of every page in the room.
+// rather than of every page in the room. Her voice is kept by the same name: one page has it at a
+// time, and the page that pressed its voice button is the one named here.
 const pageId = viewRun;
 // What the window shows, for zrb (ZRB_AVATAR_TALK_FIRST=view) and for the server's memory of it.
 // Sent without awaiting the last one, so each carries its own number: the server drops one that
@@ -366,24 +367,14 @@ const controlsRow = document.getElementById('controls'); // that row, placed bes
 // answer it first saw. The name is part of the same event because `LLM_ASSISTANT_NAME` is under
 // `/set` as well.
 let reach = { remote: false, listening: false, name: '' };
-// Her voice is remembered, in both directions, because a page that reloads starts silent: a browser
-// will not start a sound without a press, and this page reloads itself whenever the server it talks to
-// comes back (see `connect`). Without this, every restart of the face server costs a hand the press,
-// and the row then says "voice off" about a switch nobody turned off. A browser that will not hold the
-// choice is a browser whose page still works: the switch then holds for this visit and is forgotten,
-// which is the same answer a browser that refuses its own storage gives here.
-const VOICE_KEY = 'zrb-avatar.voice';
-function rememberedVoice() {
-  try { return localStorage.getItem(VOICE_KEY) === '1'; } catch { return false; }
-}
-function rememberVoice(on) {
-  try { localStorage.setItem(VOICE_KEY, on ? '1' : '0'); } catch {}
-}
+// Her voice is not remembered: a remembered switch would claim her at load, out of a hand that never
+// pressed, and she is one page's at a time (Go, 2026-12-06). A page that reloads comes back silent.
 // What this page's own audio last said (see `onState`), read by `paintButtons`, which is the one place
 // the buttons are painted: a refusal, zrb's reach and a camera's grant all change that row, and each
 // of them must not undo what another said.
-let ownAudio = { mic: false, starting: false, ears: false, blocked: false, error: '' };
+let ownAudio = { mic: false, starting: false, ears: false, elsewhere: false, blocked: false, error: '' };
 const audio = createAudio({
+  page: pageId, // the name this page gives the server, so her voice is kept for this page alone
   // Said on the status line, where a model that will not load says its piece: a microphone the
   // browser refused has to look like a refusal, not like a switch that does nothing.
   onState: now => {
@@ -422,14 +413,16 @@ function paintButtons() {
   if (voiceButton) {
     // A voice the browser is holding back is not a voice that is on: the switch is set and the graph
     // exists, but nothing will be heard until a press, and a button reading "voice on" over a silent
-    // speaker is the same lie the icon would tell. It says what the press would do instead, which is
-    // what a voice remembered across a reload sees on a browser with no press to spare.
+    // speaker is the same lie the icon would tell. It says what the press would do instead.
     const sounding = !!ownAudio.ears && !ownAudio.blocked;
     voiceButton.disabled = !reach.remote; // a mute that only quietens a page zrb does not speak through
     voiceButton.classList.toggle('on', sounding);
     voiceIcon.textContent = sounding ? '🔊' : '🔇'; // the icon says it before the word does
     voiceLabel.textContent = voiceError ? 'refused'
       : ownAudio.blocked ? 'tap for voice'
+      // Her voice is another page's: this page is silent because a hand pressed it there, which is
+      // not this page's mute and must not read as one (see `speakerIs` in audio.js).
+      : ownAudio.elsewhere ? 'voice elsewhere'
       : sounding ? 'voice on' : 'voice off';
   }
   if (lensButton) {
@@ -626,12 +619,8 @@ addEventListener('keydown', e => { her.framing.onKey(e); her.view.notice(); });
 // it is a page holding this device's audio session to play silence into.
 addEventListener('keydown', e => {
   if (e.key !== 'm' || e.repeat) return;
-  if (audio.listening || audio.hearing) {
-    rememberVoice(false); // this is her voice's switch as well, so it is written down as the button's is
-    return audio.stop(); // off always works, even once zrb is gone
-  }
+  if (audio.listening || audio.hearing) return audio.stop(); // off always works, even once zrb is gone
   if (!reach.remote || !reach.listening) return; // nothing on the other end of either stream
-  rememberVoice(true);
   audio.startEars();
   audio.startMic();
 });
@@ -693,14 +682,9 @@ if (voiceButton) {
   voiceButton.addEventListener('click', () => {
     // The one press that is not a toggle: a graph the browser is holding is waiting for exactly this,
     // and asking again inside the gesture builds the graph a press's own way, which is the arrangement
-    // measured to work where a bare `resume()` was not (see `wake`). The switch stays on throughout.
-    if (audio.hearing && audio.blocked) {
-      rememberVoice(true);
-      audio.stopEars();
-      return audio.startEars();
-    }
-    rememberVoice(!audio.hearing);
-    return audio.hearing ? audio.stopEars() : audio.startEars();
+    // measured to work where a bare `resume()` was not (see `wake`). Her voice is still this page's,
+    // so that rebuild neither claims her nor lets her go.
+    return audio.hearing && !audio.blocked ? audio.stopEars() : audio.startEars();
   });
 }
 // And the screen's own light, the fourth reason and the only one a hand can take back: it joins the
@@ -1105,6 +1089,10 @@ function onEvent({ data }) {
     autonomy = { ...autonomy, ...msg.value };
     her?.blush.set(shy && autonomy.blush);
     followState();
+  } else if (msg.type === 'speaker') {
+    // One page's voice: the page named is the one hearing her, and every other one stops and says
+    // where she went. The server sends it whenever that changes, and to a page joining mid-way.
+    audio.speakerIs(typeof msg.page === 'string' ? msg.page : '');
   } else if (msg.type === 'voice') {
     // What zrb can do with this page, and whether it can do it now. Applied at once, because the
     // button is the only thing that says whether a press would be heard, and a page whose zrb just
@@ -1126,12 +1114,8 @@ function onEvent({ data }) {
     if (!reach.remote && audio.hearing) audio.stopEars();
     if (!reach.listening && audio.listening) audio.stopMic();
     if (!reach.remote && pageCamera.names.length) pageCamera.release();
-    // And the half of remembering that matters: a voice this page was left with comes back as soon as
-    // zrb says it speaks through here, which is the first moment a speaker would have anything to play.
-    // It is asked for after the stops above, so the page that just heard its zrb arrive is never the
-    // page that switches her off. Where the browser will not run the graph unasked, the row says "tap
-    // for voice" instead of claiming a silence is a choice (`blocked`).
-    if (reach.remote && rememberedVoice() && !audio.hearing) audio.startEars();
+    // Nothing is started here: her voice is claimed by a press, so a page that comes back to zrb
+    // comes back silent until a hand presses for it.
     paintButtons();
   } else if (msg.type === 'emotion' && msg.source !== 'user' && autonomy.emotion) {
     // Hers only: she answers the user's tone in her reply, which carries its own emotion.

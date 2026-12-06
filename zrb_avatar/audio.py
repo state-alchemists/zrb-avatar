@@ -1,21 +1,26 @@
 """Audio between a page and whatever this machine runs: four routes, a reader for each direction.
 
-Once a page is in use it is the only microphone and the only speaker, so this module is the
-hand-over and nothing more. It knows sample rates, how much to hold and that a slow reader loses
-the past rather than the present; it knows nothing about speech, transcription or a model.
+Her voice is one page's at a time, and the page that presses its voice button has it
+(`claim_outbound`). A page that asks for the stream is that page asking again -- after a reload, a
+rate change, a screen waking -- so asking is not taking, and her voice moves only on a press. What
+was made while the page that had her was between streams waits in the channel the next press hands
+over. This module knows sample rates, how much to hold and that a slow reader loses the past rather
+than the present; it knows nothing about speech, transcription or a model.
 
 Two directions, named from the page's side, as the board's plan names them:
 
 * **in** — `POST /audio` takes the page's microphone, `GET /audio/in` hands it to zrb's dictation.
   One format, 16 kHz mono 16-bit, because that is what speech-to-text wants and what the page can
   be asked to make. A request in any other format is refused rather than transcribed as noise.
-* **out** — `POST /say` takes what zrb's speech player made, `GET /audio/out` hands it to the page.
-  The rate is the backend's own, so it is declared with each sentence and read out of the stream's
-  headers. A sentence at a rate the open stream is not at opens a new stream; the page connects
-  again and reads the new rate. Raw PCM has nowhere to put a rate mid-stream, and pretending
-  otherwise would play a sentence at the wrong pitch instead of one frame late.
+* **out** — `POST /say` takes what zrb's speech player made, `GET /audio/out?page=<id>` hands it to
+  the page that holds her voice. The rate is the backend's own, so it is declared with each sentence
+  and read out of the stream's headers. A sentence at a rate the open stream is not at ends that
+  stream; the page asks again and reads the new rate, and her voice is still its own, because a rate
+  is not a hand. Raw PCM has nowhere to put a rate mid-stream, and pretending otherwise would play
+  the sentence at the wrong pitch instead of one frame late.
 
-Each direction has one reader, and a new one replaces the last (`start_reading`). Both queues are
+Each direction has one reader. The microphone's is replaced by whoever asks for it (`start_reading`);
+her voice's is only ever the page that holds her (`start_reading_outbound`). Both queues are
 bounded, and a full one drops its oldest block. A page that stalls, or a zrb whose reader has gone,
 must not grow this process a second at a time; what is lost is audio already too old to be spoken
 over.
@@ -156,21 +161,27 @@ _outbound_format: dict[str, int | None] = {"rate": None}
 # Counted rather than kept as one flag because a replaced reader ends after the one that replaced it
 # has already started, and its end must not say nobody is listening.
 _microphone_readers = 0
+# The page that holds her voice, by the id it mints for itself at load; None while no page does.
+_outbound_owner: str | None = None
 
 
 def start_reading(direction: str) -> Channel:
-    """Become the only reader of *direction* (``"in"`` or ``"out"``), replacing whoever was.
+    """Become the only reader of the page's microphone (``"in"``), replacing whoever was.
 
     Two readers would halve the audio between them and neither would transcribe a sentence — and a
     page that reloaded would otherwise leave a thread behind that takes the next block and writes it
     to a socket nobody is reading. The reader is handed a fresh channel, and writers always reach
     whichever channel is current, so a reader that was replaced has nothing left to take and ends on
     its own timeout.
+
+    Only the microphone: her voice is one page's by a press, and a reader that could take the
+    channel without one would be a second way in behind the ownership (`start_reading_outbound`).
     """
     global _microphone_readers
+    if direction != "in":
+        raise ValueError(f"only the microphone has one reader; got {direction!r}")
     with _channels_lock:
-        if direction == "in":
-            _microphone_readers += 1
+        _microphone_readers += 1
         return _swap_channel(direction)
 
 
@@ -196,18 +207,73 @@ def is_microphone_being_read() -> bool:
         return _microphone_readers > 0
 
 
-def start_reading_outbound() -> tuple["Channel", int]:
-    """Become the only reader of her speech: the channel, and the rate it is being made at.
+def start_reading_outbound(page_id: str) -> tuple["Channel", int] | None:
+    """Her voice's stream for *page_id*, or None when she is not this page's to read.
 
-    The two come out together because the page learns its rate from the response's headers. A
-    sentence at another rate rotates the channel under `put_outbound`, so a reader that read the
-    rate and took the channel in two steps could name one rate over the blocks of the other -- and
-    the page would play the sentence at the wrong pitch. One lock, so the pair always describes the
-    same stream; a rotation after this returns ends this stream rather than changing its rate.
+    A page opens this after pressing its voice button, and might be opening it again because a rate
+    change ended the last one or a screen woke: either way it is the same page reading, not a page
+    taking her. Who holds her voice is `claim_outbound`'s and `release_outbound`'s alone, and the
+    stream is served to that page and to no other -- a stream that could take her would hand her
+    straight back to the page whose voice a press had just taken away.
+
+    The channel and the rate come out together because the page learns its rate from the response's
+    headers, and a rate read apart from the channel it belongs to is a sentence played at the wrong
+    pitch. One lock, so the pair always describes the same stream; a rotation after this returns
+    ends this stream rather than changing its rate.
+
+    What the last stream had not played carried over in `_swap_channel`: a page that asks again
+    finishes the sentence it was hearing, and a page that took her voice mid-sentence hears the
+    rest of it.
     """
     with _channels_lock:
+        if _outbound_owner != page_id:
+            return None
         channel = _swap_channel("out")
         return channel, _outbound_format["rate"] or DEFAULT_OUTBOUND_RATE
+
+
+def claim_outbound(page_id: str) -> None:
+    """*page_id* has pressed its voice button: her voice is this page's from now on.
+
+    Ownership moves here and nowhere else. A reload is not a press (Go, 2026-12-06), and neither is
+    the ask a rate change or a woken screen makes, so a page comes back to her voice by pressing its
+    button and not by loading itself.
+
+    The stream the page that had her was reading ends now rather than at its next read timeout, and
+    what it had not played stays in the channel: a sentence begun on the laptop is finished on the
+    phone. When no page held her, nothing was being heard, so the press starts at now.
+    """
+    global _outbound_owner
+    with _channels_lock:
+        if _outbound_owner == page_id:
+            return  # already this page's: a second press changes nothing about the stream it reads
+        if _outbound_owner is None:
+            _channels["out"].clear()  # nobody was hearing her: this press starts at now
+        _outbound_owner = page_id
+        _channels["out"].close()  # the page that had her is told, not left to time out
+
+
+def release_outbound(page_id: str) -> bool:
+    """*page_id* has let her voice go: its button was pressed off, or the page itself is gone.
+
+    False when her voice was not this page's to let go. What was waiting -- the last of a sentence,
+    or words made while nobody was reading -- is dropped: a page that pressed off does not come back
+    to the middle of a sentence somebody else was hearing.
+    """
+    global _outbound_owner
+    with _channels_lock:
+        if _outbound_owner != page_id:
+            return False
+        _outbound_owner = None
+        _channels["out"].clear()
+        _channels["out"].close()  # a reader still on it ends now rather than at its read timeout
+        return True
+
+
+def outbound_owner() -> str | None:
+    """The page that holds her voice right now, or None when no page does."""
+    with _channels_lock:
+        return _outbound_owner
 
 
 def _swap_channel(direction: str) -> "Channel":
@@ -252,7 +318,8 @@ def put_outbound(pcm: bytes, rate: int) -> None:
     sentence at another rate cannot go into the stream already open: that stream ends, the page asks
     again, and reads the rate with it. Rotating here rather than as the stream writes is what keeps
     the first block of the new sentence — a writer that noticed the change on its way out would have
-    to throw that block away, or play it at the old rate's pitch.
+    to throw that block away, or play it at the old rate's pitch. Her voice stays the page's it was:
+    this ends a stream, not an ownership.
     """
     with _channels_lock:  # held across the put, as `put_inbound`'s is
         if _outbound_format["rate"] not in (None, rate):
@@ -266,11 +333,6 @@ def put_outbound(pcm: bytes, rate: int) -> None:
         _outbound_format["rate"] = rate
         if pcm:
             _channels["out"].put(pcm)
-
-
-def take_outbound(timeout: float) -> bytes | None:
-    """The next block of zrb's speech, or None when nothing came in *timeout*."""
-    return _current_channel("out").take(timeout)
 
 
 def outbound_rate() -> int | None:
