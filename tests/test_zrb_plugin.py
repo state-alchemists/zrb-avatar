@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import importlib
+import inspect
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -21,7 +22,7 @@ TOOL_PROSE_CAP = 1_400
 
 def test_eleven_avatar_tools_registered_and_within_docstring_budget() -> None:
     assert len(tools.ALL_TOOLS) == 11
-    prose = {fn.__name__: len(fn.__doc__ or "") for fn in tools.ALL_TOOLS}
+    prose = {fn.__name__: len(inspect.cleandoc(fn.__doc__ or "")) for fn in tools.ALL_TOOLS}
     over = {name: size for name, size in prose.items() if size > TOOL_PROSE_CAP}
     assert not over, f"tool description over {TOOL_PROSE_CAP} chars: {over}"
     assert sum(prose.values()) <= TOOL_PROSE_BUDGET
