@@ -42,10 +42,10 @@ zrb chat
 ```
 
 zrb imports `zrb_avatar.zrb_init`, so the package has to be importable by the zrb process.
-`pipx install zrb-avatar` on its own puts it in a separate environment where zrb cannot see
-it; inject it into zrb's there instead, or install it into the same venv when zrb came from
-`pip`. If a profile line still exports `ZRB_INIT_SCRIPTS=...zrb_avatar/zrb_init.py`, remove
-it first: with both, the module loads twice and every hook and tool registers twice.
+For the window on its own, `pipx install zrb-avatar` is fine; for the zrb side, inject it
+into zrb's environment, or install it into the same venv when zrb came from `pip`. If a
+profile line still exports `ZRB_INIT_SCRIPTS=...zrb_avatar/zrb_init.py`, remove it first:
+with both, the module loads twice and every hook and tool registers twice.
 
 The window is a small desktop app: download it from the
 [releases](https://github.com/state-alchemists/zrb-avatar/releases), or build it (see
