@@ -28,9 +28,10 @@ plays animations of your own, and can start a conversation herself.
 ## Quick start
 
 ```sh
-# the zrb side, into the environment zrb itself runs from
-pipx inject zrb zrb-avatar      # if zrb came from pipx
-# pip install zrb-avatar        # if zrb came from pip, in that same venv
+# into the environment zrb itself runs from: the module zrb imports, and the `zrb-avatar`
+# command on your PATH. `pipx inject` without `--include-apps` links no command.
+pipx inject --include-apps zrb zrb-avatar   # if zrb came from pipx
+# pip install zrb-avatar                     # if zrb came from pip, in that same venv
 # from a checkout: pip install -e .
 
 # once, e.g. in ~/.zshrc: load the zrb side into every zrb chat
@@ -42,8 +43,10 @@ zrb chat
 ```
 
 zrb imports `zrb_avatar.zrb_init`, so the package has to be importable by the zrb process.
-For the window on its own, `pipx install zrb-avatar` is fine; for the zrb side, inject it
-into zrb's environment, or install it into the same venv when zrb came from `pip`. If a
+`pipx inject --include-apps zrb zrb-avatar` puts it there and links the `zrb-avatar` command
+beside `zrb`; without `--include-apps` the package arrives but the command does not, and
+`zrb-avatar my` is not found. One copy then serves both the window and the module zrb loads.
+A machine that never runs zrb can `pipx install zrb-avatar` on its own and stop there. If a
 profile line still exports `ZRB_INIT_SCRIPTS=...zrb_avatar/zrb_init.py`, remove it first:
 with both, the module loads twice and every hook and tool registers twice.
 
