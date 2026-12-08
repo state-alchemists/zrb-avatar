@@ -1,7 +1,7 @@
 """zrb-avatar's zrb side: load it and zrb gets a face, a voice that moves its mouth,
 and (optionally) a companion that speaks first.
 
-    export ZRB_INIT_SCRIPTS="$ZRB_INIT_SCRIPTS:$(zrb-avatar init-path)"
+    export ZRB_INIT_MODULES="${ZRB_INIT_MODULES:+$ZRB_INIT_MODULES,}zrb_avatar.zrb_init"
 
 This entrypoint wires the modular `zrb_avatar.zrb_plugin` components into
 `zrb.builtin.llm_chat` and re-exports their public API for direct callers.
@@ -10,13 +10,8 @@ This entrypoint wires the modular `zrb_avatar.zrb_plugin` components into
 from __future__ import annotations
 
 import os
-import sys
 
-# zrb loads this file by path; from a source checkout the package isn't installed.
-# Appended, not prepended, so installed site-packages compiled modules are not shadowed.
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from zrb import CFG  # noqa: E402
+from zrb import CFG
 
 # Pass zrb's authoritative env prefix on to the standalone server and CLI subprocesses.
 os.environ.setdefault("_ZRB_ENV_PREFIX", CFG.ENV_PREFIX)

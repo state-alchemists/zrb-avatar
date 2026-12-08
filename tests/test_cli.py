@@ -45,6 +45,19 @@ def test_unknown_option_is_refused_and_starts_nothing() -> None:
     assert "unknown option '--nonsense'" in refused
 
 
+def test_init_path_is_gone_and_says_what_to_write_instead() -> None:
+    started: list[list[str]] = []
+    said, refused, code = run_cli(["init-path"], lambda args: started.append(args))
+    assert code == 2
+    assert started == []
+    assert said == ""
+    assert "zrb-avatar: `init-path` is gone." in refused
+    assert (
+        'export ZRB_INIT_MODULES="${ZRB_INIT_MODULES:+$ZRB_INIT_MODULES,}zrb_avatar.zrb_init"'
+        in refused
+    )
+
+
 def test_model_name_reaches_start() -> None:
     started: list[list[str]] = []
     run_cli(["tara-navy-dress"], lambda args: started.append(args))

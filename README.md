@@ -31,7 +31,7 @@ plays animations of your own, and can start a conversation herself.
 pipx install zrb-avatar          # or: pip install zrb-avatar, next to zrb; from a checkout: pip install -e .
 
 # once, e.g. in ~/.zshrc: load the zrb side into every zrb chat
-export ZRB_INIT_SCRIPTS="$ZRB_INIT_SCRIPTS:$(zrb-avatar init-path)"
+export ZRB_INIT_MODULES="${ZRB_INIT_MODULES:+$ZRB_INIT_MODULES,}zrb_avatar.zrb_init"
 
 mkdir -p ~/.zrb/avatar/models && cp my.vrm ~/.zrb/avatar/models/   # a model: see Changing the model
 zrb-avatar my                    # (re)start the server, open a window with my.vrm
@@ -778,7 +778,7 @@ means, are zrb's. This side paints the panel (`#choice` in `zrb_avatar/face.html
 
 | Setting | Why it matters |
 | --- | --- |
-| `ZRB_INIT_SCRIPTS` | Must include `$(zrb-avatar init-path)`; that is what turns the face on. `zrb_avatar/zrb_init.py` is all zrb needs. |
+| `ZRB_INIT_MODULES` | Must include `zrb_avatar.zrb_init`; that is what turns the face on. `zrb_avatar/zrb_init.py` is all zrb needs. |
 | `ZRB_LLM_EMOTION_ENABLED` | `true` makes zrb tag replies with an emotion, which she shows. Off by default. Needs a zrb with the `Emotion` hook. |
 | `ZRB_LLM_SPEECH_BACKEND` / `ZRB_LLM_SPEECH_VOICE` (or `CFG.DEFAULT_LLM_SPEECH_BACKEND` / `_VOICE` in an init script) | The voice. For the mouth to move it must be one zrb plays itself (piper, openai, gemini), not `say` or `termux`. |
 | `ZRB_LLM_SPEECH_PLAYER` | Leave it at `auto` (the default), with zrb's voice extra installed (`zrb[voice]`, for sounddevice): then zrb plays the audio itself and the mouth can follow it. `command` hands the audio to a player program, hidden from zrb. |
@@ -802,11 +802,14 @@ voice and not call `enable_speech` themselves; whichever script calls it last wo
 | `zrb-avatar model <name>` | | `zrb-avatar model rem` | Switches every open window to that model, and windows opened later too. |
 | `zrb-avatar dirs` | | | Lists the model and animation folders in search order, and what they hold. |
 | `zrb-avatar anim` | `reset` | `zrb-avatar anim reset` | Lists the animation folder, with which clips are your own; `reset` puts the shipped ones back, keeping every clip you edited. |
-| `zrb-avatar init-path` | | | Prints the path of `zrb_init.py`, for `ZRB_INIT_SCRIPTS`. |
 | `zrb-avatar.exe`, the macOS app, `electron app` | model name | `zrb-avatar.exe rem` or `rem.vrm` | The model to show (letters, digits, `-`, `_`; `.vrm` optional). |
 | same | server URL | `zrb-avatar.exe http://localhost:7779` | Another server than `http://localhost:7777`. |
 | the page | `?model=<name>` | `http://localhost:7777/?model=rem` | The model, in a browser; this name wins over the remembered one. |
 | the page | `?app` | (set by the app) | See-through background, dragging moves the window, no status text. |
+
+`zrb-avatar init-path` is gone. It used to print the path of `zrb_init.py` for `ZRB_INIT_SCRIPTS`;
+zrb imports the module now, so it writes the export line for `ZRB_INIT_MODULES` to stderr and
+exits 2, leaving stdout empty.
 
 ### Files and folders
 
@@ -874,7 +877,7 @@ to zrb and the window connects to it.
 
 | File | Role |
 | --- | --- |
-| `zrb_avatar/zrb_init.py` & `zrb_avatar/zrb_plugin/` | The zrb integration, loaded through `ZRB_INIT_SCRIPTS`: multi-version zrb shim (`compat.py`), speech wrapper (`speech.py`), pose vocabulary/receipts (`pose_spec.py`), ambient sensing & proactive triggers (`sensing.py`), and the eleven `Avatar*` tools (`tools.py`). |
+| `zrb_avatar/zrb_init.py` & `zrb_avatar/zrb_plugin/` | The zrb integration, loaded as the `zrb_avatar.zrb_init` init module: multi-version zrb shim (`compat.py`), speech wrapper (`speech.py`), pose vocabulary/receipts (`pose_spec.py`), ambient sensing & proactive triggers (`sensing.py`), and the eleven `Avatar*` tools (`tools.py`). |
 | `zrb_avatar/client.py` | Sends events to the server: state and emotion from zrb's hooks, mouth openness from the loudness of the speech audio. Skips sending when the server is down. |
 | `zrb_avatar/server.py` | The runnable face server (Python standard library only): `python3 zrb_avatar/server.py` and `zrb-avatar serve` enter here, and it composes the `face/` modules into `serve()`/`main()` while re-exporting their public names. |
 | `zrb_avatar/face/` | The server's internals, one concern per module: `state.py` (mutable state and lock ordering), `policy.py` (autonomy and cover rules), `bus.py` (SSE fan-out), `catalog.py` (models and clips), `settings.py` (music, autonomy and model persistence), `capture.py` (snapshot and camera RPC), `events.py` (pose receipts, voice, view, choices and replay), and `http.py` (the request handler). They sit beside the focused helpers `config.py`, `assets.py`, `music.py`, `cameras.py`, `http_utils.py`, `auth.py`, `audio.py` and `typed.py`. |
