@@ -59,7 +59,7 @@ def test_env_prefix_resolution(monkeypatch) -> None:
     assert config.env_get("PORT", "7777") == "7777"
     monkeypatch.setenv("ACME_AVATAR_PORT", "8899")
     assert config.env_get("PORT") == "8899"
-    assert config.env_get("PORT", "7777", prefix="OTHER") == "7777"
+    assert config.env_get("PORT", "7777", env_prefix="OTHER") == "7777"
 
 
 def test_search_paths_nested_pools_and_invalid_pool_rejection(tmp_path: Path) -> None:

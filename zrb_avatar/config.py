@@ -19,14 +19,19 @@ PREFIX_VAR = "_ZRB_ENV_PREFIX"
 DEFAULT_PREFIX = "ZRB"
 
 
-def env_name(setting: str, prefix: str | None = None) -> str:
+def prefix() -> str:
+    """The prefix zrb is running under: the bare `_ZRB_ENV_PREFIX`, else `ZRB`."""
+    return os.getenv(PREFIX_VAR) or DEFAULT_PREFIX
+
+
+def env_name(setting: str, env_prefix: str | None = None) -> str:
     """The variable that holds an avatar setting: `HOME` -> `ZRB_AVATAR_HOME`."""
-    return f"{prefix or os.getenv(PREFIX_VAR) or DEFAULT_PREFIX}_AVATAR_{setting}"
+    return f"{env_prefix or prefix()}_AVATAR_{setting}"
 
 
-def env_get(setting: str, default: str = "", prefix: str | None = None) -> str:
+def env_get(setting: str, default: str = "", env_prefix: str | None = None) -> str:
     """An avatar setting's value, spelled with the prefix zrb is running under."""
-    return os.getenv(env_name(setting, prefix), default)
+    return os.getenv(env_name(setting, env_prefix), default)
 
 
 def env_flag(variable: str) -> bool:

@@ -14,7 +14,6 @@ zrb-avatar model <name>      switch every open window to <name>.vrm, and remembe
 zrb-avatar dirs              where models and animations are looked up
 zrb-avatar anim [reset]      what ~/.zrb/avatar/anim holds, and which clips are your own;
                              `anim reset` puts the shipped ones back, keeping your edits
-zrb-avatar init-path         the file to add to ZRB_INIT_SCRIPTS
 """
 
 import getpass
@@ -316,7 +315,16 @@ def main() -> None:
     elif command == "anim" and args[1:] in ([], ["reset"]):
         anim("reset" in args[1:])
     elif command == "init-path":
-        print(config.HERE / "zrb_init.py")
+        # The path is gone as a loading mechanism: zrb imports an init module now, and an
+        # `export X="...:$(zrb-avatar init-path)"` must capture nothing while the terminal
+        # says what to write instead. The variable carries the prefix zrb runs under, so a
+        # white-labeled zrb gets its own name rather than the default one.
+        variable = f"{config.prefix()}_INIT_MODULES"
+        sys.stderr.write(
+            "zrb-avatar: `init-path` is gone. Load this package as an init module instead:\n"
+            f'  export {variable}="${{{variable}:+${variable},}}zrb_avatar.zrb_init"\n'
+        )
+        sys.exit(2)
     elif command in ("action", "music", "model", "models", "anim"):
         sys.exit(__doc__)
     elif command.startswith("-"):

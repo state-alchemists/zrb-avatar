@@ -1,7 +1,7 @@
 """The repository's own zrb tasks, loaded by zrb when it runs in the checkout: the LLM code
 review CI posts on pull requests (.github/workflows/code-review.yml), `zrb submit-comment --range
 origin/main...HEAD`, as zrb's and zrb-extras' own repositories do. This is not the face's zrb
-side; that is zrb_avatar/zrb_init.py, found by `zrb-avatar init-path`.
+side; that is zrb_avatar/zrb_init.py, loaded as the `zrb_avatar.zrb_init` init module.
 """
 
 import json
