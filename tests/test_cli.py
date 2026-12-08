@@ -58,6 +58,21 @@ def test_init_path_is_gone_and_says_what_to_write_instead() -> None:
     )
 
 
+def test_init_path_names_the_variable_zrb_reads_under_its_own_prefix(monkeypatch) -> None:
+    """A white-labeled zrb reads `<its prefix>_INIT_MODULES`; the default name would be ignored."""
+    monkeypatch.setenv("_ZRB_ENV_PREFIX", "ACME")
+    started: list[list[str]] = []
+    said, refused, code = run_cli(["init-path"], lambda args: started.append(args))
+    assert code == 2
+    assert started == []
+    assert said == ""
+    assert (
+        'export ACME_INIT_MODULES="${ACME_INIT_MODULES:+$ACME_INIT_MODULES,}zrb_avatar.zrb_init"'
+        in refused
+    )
+    assert "ZRB_INIT_MODULES" not in refused
+
+
 def test_model_name_reaches_start() -> None:
     started: list[list[str]] = []
     run_cli(["tara-navy-dress"], lambda args: started.append(args))

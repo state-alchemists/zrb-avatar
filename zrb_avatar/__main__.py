@@ -317,11 +317,12 @@ def main() -> None:
     elif command == "init-path":
         # The path is gone as a loading mechanism: zrb imports an init module now, and an
         # `export X="...:$(zrb-avatar init-path)"` must capture nothing while the terminal
-        # says what to write instead.
+        # says what to write instead. The variable carries the prefix zrb runs under, so a
+        # white-labeled zrb gets its own name rather than the default one.
+        variable = f"{config.prefix()}_INIT_MODULES"
         sys.stderr.write(
             "zrb-avatar: `init-path` is gone. Load this package as an init module instead:\n"
-            '  export ZRB_INIT_MODULES="${ZRB_INIT_MODULES:+$ZRB_INIT_MODULES,}'
-            'zrb_avatar.zrb_init"\n'
+            f'  export {variable}="${{{variable}:+${variable},}}zrb_avatar.zrb_init"\n'
         )
         sys.exit(2)
     elif command in ("action", "music", "model", "models", "anim"):

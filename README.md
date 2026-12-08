@@ -46,9 +46,11 @@ zrb imports `zrb_avatar.zrb_init`, so the package has to be importable by the zr
 `pipx inject --include-apps zrb zrb-avatar` puts it there and links the `zrb-avatar` command
 beside `zrb`; without `--include-apps` the package arrives but the command does not, and
 `zrb-avatar my` is not found. One copy then serves both the window and the module zrb loads.
-A machine that never runs zrb can `pipx install zrb-avatar` on its own and stop there. If a
-profile line still exports `ZRB_INIT_SCRIPTS=...zrb_avatar/zrb_init.py`, remove it first:
-with both, the module loads twice and every hook and tool registers twice.
+A machine that never runs zrb can `pipx install zrb-avatar` on its own and stop there. A
+white-labeled zrb reads `<its prefix>_INIT_MODULES` — `_ZRB_ENV_PREFIX` names that prefix — so
+replace `ZRB` in the export above with it; `zrb-avatar init-path` prints the line for whatever
+prefix is set. If a profile line still exports `ZRB_INIT_SCRIPTS=...zrb_avatar/zrb_init.py`,
+remove it first: with both, the module loads twice and every hook and tool registers twice.
 
 The window is a small desktop app: download it from the
 [releases](https://github.com/state-alchemists/zrb-avatar/releases), or build it (see
