@@ -194,6 +194,63 @@ def test_face_hooks_conversation_turns_and_nested_isolation(monkeypatch) -> None
         ]
 
 
+def test_face_hooks_leave_a_tool_call_in_the_history(monkeypatch) -> None:
+    class _Called(_Context):
+        tool_name = "Bash"
+        tool_input = {"command": "git status --short", "purpose": "  See what\nchanged  "}
+
+    class _LongWinded(_Context):
+        tool_name = "Read"
+        tool_input = {"purpose": "zrb_avatar/client.py " * 10}
+
+    class _Silent(_Context):
+        tool_name = "Something"
+        tool_input = {"unheard_of": "x"}
+
+    class _Secret(_Context):
+        tool_name = "Bash"
+        tool_input = {
+            "command": "curl -H 'Authorization: Bearer sk-live-123'",
+            "purpose": "Check the API",
+        }
+
+    class _SecretWithoutPurpose(_Context):
+        tool_name = "Bash"
+        tool_input = {"command": "curl -H 'Authorization: Bearer sk-live-123'"}
+
+    class _Nested(_Called):
+        event_data = {"nested_run": True}
+
+    def lines(context) -> list[dict]:
+        return [
+            m
+            for m in _every_paint(context, "PRE_TOOL_USE", monkeypatch)
+            if m["type"] == "message"
+        ]
+
+    # The tool's own words, on one line, with the whitespace a command carries collapsed.
+    assert lines(_Called()) == [
+        {"type": "message", "role": "tool", "text": "Bash · See what changed"}
+    ]
+    # One line, however long the tool was: a sheet entry is not a paragraph.
+    long_winded = lines(_LongWinded())[0]["text"]
+    assert long_winded.startswith("Read · zrb_avatar/client.py")
+    assert len(long_winded) == len("Read · ") + face_client.TOOL_LINE
+    assert long_winded.endswith("…")
+    # The command itself never travels: this text is stored and replayed to every page,
+    # and a command can carry a token. Only the words a tool wrote for a person to read do.
+    assert lines(_Secret()) == [
+        {"type": "message", "role": "tool", "text": "Bash · Check the API"}
+    ]
+    assert lines(_SecretWithoutPurpose()) == [
+        {"type": "message", "role": "tool", "text": "Bash"}
+    ]
+    # A call that names nothing it is for is still worth a line: the name alone.
+    assert lines(_Silent()) == [{"type": "message", "role": "tool", "text": "Something"}]
+    # A sub-agent's calls are not the conversation's, the same as its state.
+    assert lines(_Nested()) == []
+
+
 def test_face_hooks_greeting_only_on_fresh_session(monkeypatch) -> None:
     class _Fresh(_Context):
         event = HookEvent.SESSION_START

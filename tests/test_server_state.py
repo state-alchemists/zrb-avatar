@@ -218,6 +218,46 @@ def test_transcript_draft_replacement_replay_and_cap(live_server) -> None:
         server.TRANSCRIPT_MESSAGES = saved_cap
 
 
+def test_transcript_takes_a_tool_call_and_gives_it_up_before_the_words(live_server) -> None:
+    conn, stream = live_server.open_events()
+    try:
+        assert live_server.post("/event", '{"type":"message","role":"user","text":"go"}')[0] == 204
+        assert next_event(stream) == {"type": "message", "role": "user", "text": "go"}
+        assert (
+            live_server.post(
+                "/event", '{"type":"message","role":"tool","text":"Bash · git status"}'
+            )[0]
+            == 204
+        )
+        assert next_event(stream) == {
+            "type": "message",
+            "role": "tool",
+            "text": "Bash · git status",
+        }
+        # Still not a role of its own: a call is a line, not a message of the conversation.
+        assert live_server.post("/event", '{"type":"message","role":"system","text":"no"}')[0] == 400
+
+        saved_cap = server.TRANSCRIPT_MESSAGES
+        server.TRANSCRIPT_MESSAGES = 2
+        try:
+            assert live_server.post("/event", '{"type":"message","role":"assistant","text":"done"}')[0] == 204
+            # Three entries, room for two: the call goes and the conversation stays. The page
+            # already open appended every turn itself, so it is sent the history again rather
+            # than the new turn alone -- otherwise it keeps an entry the server has dropped.
+            assert next_event(stream) == {
+                "type": "history",
+                "messages": [
+                    {"type": "message", "role": "user", "text": "go"},
+                    {"type": "message", "role": "assistant", "text": "done"},
+                ],
+            }
+            assert [t["text"] for t in state.transcript] == ["go", "done"]
+        finally:
+            server.TRANSCRIPT_MESSAGES = saved_cap
+    finally:
+        conn.close()
+
+
 def test_choice_rpc_replay_ordering_and_lock_invariants(live_server) -> None:
     question = {
         "type": "choice",

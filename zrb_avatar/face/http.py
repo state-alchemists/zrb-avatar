@@ -61,6 +61,28 @@ def _resolve_static_file(path: str) -> tuple[Path | None, str]:
     return None, "application/octet-stream"
 
 
+def _forget_oldest(transcript: list[dict]) -> bool:
+    """Trim the transcript to its cap, dropping a tool call before any words.
+
+    Answers whether it dropped anything, because a page that is already open appended the
+    turns itself and would otherwise keep an entry the server has forgotten: it has to be
+    sent the whole history again, not just the turn that pushed the oldest one out.
+
+    A single turn can run thirty tools, and at one entry each that would push the
+    conversation itself out of a sheet capped at two hundred entries -- and the
+    conversation is what the sheet is for. The call log is the part to lose first;
+    with no call in it, the oldest turn goes, as it always did.
+    """
+    if len(transcript) <= state.TRANSCRIPT_MESSAGES:
+        return False
+    for index, entry in enumerate(transcript):
+        if entry.get("role") == "tool":
+            del transcript[index]
+            return True
+    del transcript[0]
+    return True
+
+
 class Handler(BaseHTTPRequestHandler):
     def _is_allowed(self) -> bool:
         return auth.presented(
@@ -345,7 +367,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle_message_event(self, event: dict):
         role, text = event.get("role"), event.get("text")
-        if role not in ("user", "assistant") or not isinstance(text, str):
+        if role not in ("user", "assistant", "tool") or not isinstance(text, str):
             return self.send_error(400, "a message is a role and its text")
         if not text.strip():
             return self._send_no_content()
@@ -361,8 +383,11 @@ class Handler(BaseHTTPRequestHandler):
                 told: dict = {"type": "history", "messages": list(state.transcript)}
             else:
                 state.transcript.append(turn)
-                del state.transcript[:-state.TRANSCRIPT_MESSAGES]
-                told = turn
+                told = (
+                    {"type": "history", "messages": list(state.transcript)}
+                    if _forget_oldest(state.transcript)
+                    else turn
+                )
             bus.send_all(json.dumps(told))
         return self._send_no_content()
 
