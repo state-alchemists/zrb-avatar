@@ -28,7 +28,10 @@ plays animations of your own, and can start a conversation herself.
 ## Quick start
 
 ```sh
-pipx install zrb-avatar          # or: pip install zrb-avatar, next to zrb; from a checkout: pip install -e .
+# the zrb side, into the environment zrb itself runs from
+pipx inject zrb zrb-avatar      # if zrb came from pipx
+# pip install zrb-avatar        # if zrb came from pip, in that same venv
+# from a checkout: pip install -e .
 
 # once, e.g. in ~/.zshrc: load the zrb side into every zrb chat
 export ZRB_INIT_MODULES="${ZRB_INIT_MODULES:+$ZRB_INIT_MODULES,}zrb_avatar.zrb_init"
@@ -37,6 +40,12 @@ mkdir -p ~/.zrb/avatar/models && cp my.vrm ~/.zrb/avatar/models/   # a model: se
 zrb-avatar my                    # (re)start the server, open a window with my.vrm
 zrb chat
 ```
+
+zrb imports `zrb_avatar.zrb_init`, so the package has to be importable by the zrb process.
+`pipx install zrb-avatar` on its own puts it in a separate environment where zrb cannot see
+it; inject it into zrb's there instead, or install it into the same venv when zrb came from
+`pip`. If a profile line still exports `ZRB_INIT_SCRIPTS=...zrb_avatar/zrb_init.py`, remove
+it first: with both, the module loads twice and every hook and tool registers twice.
 
 The window is a small desktop app: download it from the
 [releases](https://github.com/state-alchemists/zrb-avatar/releases), or build it (see
