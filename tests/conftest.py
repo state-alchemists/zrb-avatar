@@ -70,6 +70,7 @@ def reset_server_state(tmp_path: Path) -> None:
         if state.choice:
             state.choice["done"].set()
         state.choice = None
+        state.choice_answers.clear()
     state.camera_registry.clear()
     state.snapshots.clear()
     state.frames.clear()

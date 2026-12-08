@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 from tests.conftest import next_event
 from zrb_avatar import music, server
+from zrb_avatar.config import CHOICE_ANSWERS_KEPT
 from zrb_avatar.face import state
 
 
@@ -324,12 +325,79 @@ def test_choice_rpc_replay_ordering_and_lock_invariants(live_server) -> None:
                         return ast.unparse(inner)
         return ""
 
+    def function_source(fn_name: str) -> str:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name == fn_name:
+                return ast.unparse(node)
+        return ""
+
     assert "state.choice = asked" in under_lock("ask_choice")
     assert "bus.send_all(json.dumps(asked" in under_lock("ask_choice")
     assert "state.choice = " in under_lock("answer_choice")
+    assert "_remember_answer(key, chosen)" in under_lock("answer_choice")
     assert "_tell_pages_choice_over(key)" in under_lock("answer_choice")
-    assert "state.choice = " in under_lock("close_choice")
-    assert "_tell_pages_choice_over(ended" in under_lock("close_choice")
+    # Both ways of taking a question down go through the one that holds the lock: by record for
+    # this process (`close_choice`), by id for the asker outside it (`withdraw_choice`).
+    assert "state.choice = " in under_lock("_withdraw_choice")
+    assert "_tell_pages_choice_over(ended" in under_lock("_withdraw_choice")
+    for closing in ("close_choice", "withdraw_choice"):
+        assert "return _withdraw_choice(" in function_source(closing)
+
+
+def test_choice_answer_is_read_back_by_the_question_id(live_server) -> None:
+    # The asker is another process: it posts the question, a page posts the answer, and the wait
+    # is released here -- so the label has to be readable afterwards, by id, or it is lost.
+    assert live_server.get("/choice?id=ask-1")[0] == 404
+    assert live_server.get("/choice")[0] == 404
+    question = {"type": "choice", "id": "ask-1", "question": "Which?", "options": []}
+    assert live_server.post("/event", json.dumps(question))[0] == 204
+    assert live_server.get("/choice?id=ask-1")[0] == 404  # asked, not answered
+    assert live_server.post(
+        "/event", json.dumps({"type": "answer", "id": "ask-1", "choice": "release"})
+    )[0] == 204
+    status, body, _ = live_server.get("/choice?id=ask-1")
+    assert status == 200
+    assert json.loads(body) == {"id": "ask-1", "answer": "release"}
+
+
+def test_question_whose_asker_left_comes_down_and_answers_nothing(live_server) -> None:
+    conn, stream = live_server.open_events()
+    try:
+        question = {"type": "choice", "id": "ask-9", "question": "one", "options": []}
+        assert live_server.post("/event", json.dumps(question))[0] == 204
+        assert next_event(stream) == question
+        assert live_server.post(
+            "/event", json.dumps({"type": "choice", "id": "ask-9", "closed": True})
+        )[0] == 204
+        assert next_event(stream) == {"type": "choice", "id": "ask-9", "closed": True}
+        assert server.pending_choice() == {}
+        assert live_server.get("/choice?id=ask-9")[0] == 404  # closed, never answered
+        # A press on a panel already taken down answers nothing.
+        assert live_server.post(
+            "/event", json.dumps({"type": "answer", "id": "ask-9", "choice": "yes"})
+        )[0] == 204
+        assert server.choice_answer("ask-9") is None
+
+        # Withdrawing is by id, so a close for another question leaves this one waiting.
+        third = server.ask_choice(
+            {"type": "choice", "id": "ask-10", "question": "three", "options": []}
+        )
+        assert not server.withdraw_choice("ask-9")
+        assert not third["done"].is_set()
+        assert server.withdraw_choice("ask-10")
+        assert server.wait_for_answer(third, 0) is None
+    finally:
+        conn.close()
+
+
+def test_answers_are_kept_by_id_and_the_oldest_is_forgotten(live_server) -> None:
+    for n in range(CHOICE_ANSWERS_KEPT + 2):
+        server.ask_choice({"type": "choice", "id": f"q{n}", "question": "x", "options": []})
+        assert server.answer_choice(f"q{n}", f"a{n}")
+    assert server.choice_answer("q0") is None
+    kept = [n for n in range(CHOICE_ANSWERS_KEPT + 2) if server.choice_answer(f"q{n}")]
+    assert len(kept) == CHOICE_ANSWERS_KEPT
+    assert server.choice_answer(f"q{CHOICE_ANSWERS_KEPT + 1}") == f"a{CHOICE_ANSWERS_KEPT + 1}"
 
 
 def test_server_main_starts_music_watcher(monkeypatch) -> None:

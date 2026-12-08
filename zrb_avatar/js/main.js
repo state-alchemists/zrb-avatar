@@ -159,6 +159,7 @@ const historySheet = createHistory({
 const choice = createChoice({
   panel: document.getElementById('choice'),
   header: document.getElementById('choice-header'),
+  context: document.getElementById('choice-context'),
   question: document.getElementById('choice-question'),
   options: document.getElementById('choice-options'),
   count: document.getElementById('choice-count'),

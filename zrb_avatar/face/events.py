@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 import queue
 import threading
+from collections.abc import Callable
 
 from zrb_avatar import audio
-from zrb_avatar.config import POSED_KEPT
+from zrb_avatar.config import CHOICE_ANSWERS_KEPT, POSED_KEPT
 from zrb_avatar.face import bus, policy, settings, state
 
 
@@ -105,24 +106,58 @@ def answer_choice(key, chosen) -> bool:
             if not state.choice or state.choice["event"].get("id") != key:
                 return False
             asked, state.choice = state.choice, None
+            _remember_answer(key, chosen)
         asked["answer"] = chosen
         asked["done"].set()
         _tell_pages_choice_over(key)
     return True
 
 
+def choice_answer(key) -> str | None:
+    """The label a page chose for question *key*; None while nobody has answered it."""
+    if not isinstance(key, str) or not key:
+        return None
+    with state.choice_lock:
+        return state.choice_answers.get(key)
+
+
 def close_choice(asked: dict | None = None) -> bool:
     """Withdraw a pending question and release its waiter."""
+    return _withdraw_choice(lambda pending: asked is None or pending is asked)
+
+
+def withdraw_choice(key) -> bool:
+    """Take down question *key* when whoever asked it has stopped waiting.
+
+    By id rather than by record: the asker is another process, so the wait this one holds is
+    not something it can name. A question a page already answered is not pending, and this
+    answers False for it.
+    """
+    return _withdraw_choice(lambda pending: pending["event"].get("id") == key)
+
+
+def _withdraw_choice(matches: Callable[[dict], bool]) -> bool:
+    """Withdraw the pending question *matches* accepts, and tell the pages it is over."""
     with state.lock:
         with state.choice_lock:
-            if state.choice is None or (
-                asked is not None and state.choice is not asked
-            ):
+            if state.choice is None or not matches(state.choice):
                 return False
             ended, state.choice = state.choice, None
         ended["done"].set()
         _tell_pages_choice_over(ended["id"])
     return True
+
+
+def _remember_answer(key: str, chosen: str) -> None:
+    """Keep the label *key* was answered with, forgetting the oldest once too many.
+
+    Caller holds `choice_lock`. The press releases the wait, so the label has to stay readable
+    afterwards: the asker reads it back from outside this process, which is why it cannot live
+    only on the wait record.
+    """
+    state.choice_answers[key] = chosen
+    while len(state.choice_answers) > CHOICE_ANSWERS_KEPT:
+        del state.choice_answers[next(iter(state.choice_answers))]
 
 
 def is_view_newer(event: dict) -> bool:
