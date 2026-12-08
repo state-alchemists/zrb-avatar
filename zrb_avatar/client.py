@@ -63,7 +63,14 @@ def _headers(**extra: str) -> dict[str, str]:
     return headers
 
 
-def send(message: dict) -> None:
+def send(message: dict) -> bool:
+    """Post *message* to the face; False when it did not reach it.
+
+    Most callers do not care: a state or a clip that nobody sees is the face app not running,
+    which is a window that is not open rather than a fault. A caller that needs the server --
+    the page's picker, which asks a question only a page can answer -- reads the answer to tell
+    "no page has answered yet" from "there is no page".
+    """
     request = urllib.request.Request(
         AVATAR_URL,
         json.dumps(message).encode(),
@@ -72,7 +79,8 @@ def send(message: dict) -> None:
     try:
         urllib.request.urlopen(request, timeout=0.2).close()
     except OSError:
-        pass  # face app not running
+        return False  # face app not running, or too slow to take it
+    return True
 
 
 def _open(url: str, timeout: float):

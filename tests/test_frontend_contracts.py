@@ -89,6 +89,7 @@ def test_face_html_dom_contract() -> None:
         "history-new",
         "choice",
         "choice-header",
+        "choice-context",
         "choice-question",
         "choice-options",
         "choice-count",

@@ -3,7 +3,7 @@
 Core protocol endpoints:
   POST /event         -> relay events (or update server-held state: music, autonomy, model, view, choice, ...)
   GET  /events        -> Server-Sent Events stream with state replay for newly connected pages
-  GET  /models, /model, /anims, /actions, /view, /posed, /music, /autonomy
+  GET  /models, /model, /anims, /actions, /view, /posed, /choice, /music, /autonomy
   GET/POST /snapshot, /frame, /frame/devices
   POST /audio, GET /audio/in, POST /say, GET /audio/out, POST /voice
   POST /text, GET /text/in
@@ -62,12 +62,14 @@ from zrb_avatar.face.capture import (
 from zrb_avatar.face.events import (
     answer_choice,
     ask_choice,
+    choice_answer,
     close_choice,
     pending_choice,
     posed_report,
     remember_posed,
     voice_state,
     wait_for_answer,
+    withdraw_choice,
 )
 from zrb_avatar.face.http import Handler
 from zrb_avatar.face.policy import (
@@ -171,6 +173,7 @@ __all__ = [  # pyright: ignore[reportUnsupportedDunderAll]
     "choose_autonomy",
     "choose_model",
     "choose_music",
+    "choice_answer",
     "chosen_model",
     "clip_info",
     "clips",
@@ -205,6 +208,7 @@ __all__ = [  # pyright: ignore[reportUnsupportedDunderAll]
     "wait_for_answer",
     "watch_macos_music",
     "watch_music",
+    "withdraw_choice",
 ]
 
 

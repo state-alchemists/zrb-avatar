@@ -141,11 +141,14 @@
   /* `hidden` is the browser's own rule, and the `display` above would take it away: a page nobody is
      asking a question has no box on screen. */
   #choice[hidden] { display: none; }
-  #choice-header:empty, #choice-count:empty { display: none; }
+  #choice-header:empty, #choice-count:empty, #choice-context:empty { display: none; }
   #choice-header {
     margin: 0; color: var(--glow);
     font: 600 11px/1.4 monospace; text-transform: uppercase; letter-spacing: .04em;
   }
+  /* The facts zrb sent with the question, so a page needs no scroll back to answer: quieter than the
+     question, because the question is what is being asked and this is only what it is asked about. */
+  #choice-context { margin: 0; color: #9fb6c9; font-size: 12px; white-space: pre-wrap; }
   #choice-question { margin: 0; white-space: pre-wrap; }
   #choice-options { display: flex; flex-direction: column; gap: 6px; }
   #choice-options button {
@@ -266,6 +269,7 @@
        nobody is told about is a turn that waits for ever. -->
   <section id="choice" aria-label="a question waiting for an answer" aria-live="assertive" hidden>
     <p id="choice-header"></p>
+    <p id="choice-context"></p>
     <p id="choice-question"></p>
     <span id="choice-options"></span>
     <p id="choice-count"></p>

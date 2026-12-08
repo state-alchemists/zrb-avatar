@@ -32,6 +32,9 @@ if TYPE_CHECKING:
     is_speaking: Any
     auto_approve: Any
     TriggerInput = _ZrbObj
+    AnyUIPicker = _ZrbObj
+    ChoiceSpec = dict
+    StdUI = _ZrbObj
 else:
     from zrb import CFG
     from zrb.builtin import llm_chat
@@ -78,6 +81,13 @@ else:
         from zrb.llm.tool_call import auto_approve
         from zrb.llm.ui.trigger import TriggerInput
 
+    try:
+        from zrb.llm.contracts.ui.any_ui_picker import AnyUIPicker, ChoiceSpec
+        from zrb.llm.presentation.ui.fallback.std_ui import StdUI
+    except ImportError:  # zrb < 4.0 keeps the UI unit at the top of zrb.llm
+        from zrb.llm.ui.any_ui_picker import AnyUIPicker, ChoiceSpec
+        from zrb.llm.ui.fallback.std_ui import StdUI
+
 
 def get_remote_voice_url() -> str | None:
     """Read zrb's `get_remote_url()`, or None on older zrb releases without remote voice."""
@@ -114,8 +124,10 @@ def get_binary_content_cls():
 
 __all__ = [
     "AnySpeechBackend",
+    "AnyUIPicker",
     "CFG",
     "CameraConfig",
+    "ChoiceSpec",
     "HookContext",
     "HookEvent",
     "HookManager",
@@ -123,6 +135,7 @@ __all__ = [
     "InputProvenance",
     "SpeechAudio",
     "SpeechConfig",
+    "StdUI",
     "TriggerInput",
     "auto_approve",
     "capture_photo",

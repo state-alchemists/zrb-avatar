@@ -59,3 +59,7 @@ voice: dict = {"remote": False, "name": "", "said": None}
 speaker: dict = {"said": None}
 transcript: list[dict] = []
 choice: dict | None = None
+# What a page answered, by question id. The record above is the wait, and it is gone the
+# moment the press releases it; the asker is another process that reads the answer back
+# afterwards (`GET /choice?id=...`), so the label has to outlive the wait a little.
+choice_answers: dict[str, str] = {}

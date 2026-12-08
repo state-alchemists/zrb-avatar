@@ -761,14 +761,26 @@ A question can be put on the page and answered there, not only in the terminal. 
 ```
 
 `question` and `options` are what a page needs. `header` is a short label above the question,
-`description` sits under the label it belongs to, and `total` and `index` are 1-based so the
-panel can say "2 of 3" while zrb asks a run of them. Every open page paints one button per
-option; a press posts the answer back by the id the question came with, and takes the panel down
-first, so a second press cannot answer twice:
+`description` sits under the label it belongs to, `context` is whatever zrb sent with the question
+for the person answering it — shown quietly above the question, so a page needs no scroll back —
+and `total` and `index` are 1-based so the panel can say "2 of 3" while zrb asks a run of them.
+Every open page paints one button per option; a press posts the answer back by the id the question
+came with, and takes the panel down first, so a second press cannot answer twice:
 
 ```json
 {"type": "answer", "id": "q-1", "choice": "release"}
 ```
+
+`zrb_avatar/zrb_plugin/choice.py` is what posts the question. `AskUserQuestion` asks whichever UI
+zrb is running, and that module adds a UI whose only real part is the picker: the question goes to
+the page, the terminal keeps its own dialog beside it, and the first answer ends the wait for both
+— so a machine with no window open answers exactly as it did before. A question the panel cannot
+put up is left to the terminal: several options at once (one press is one option), or none.
+
+The answer is read back by id, `GET /choice?id=q-1`, which answers `{"id": "q-1", "answer":
+"release"}` once a page has pressed and `404` while nobody has. It is read back rather than pushed
+because the press releases the wait inside the server, and the asker is another process: `/posed`
+carries a pose the same way. The last eight answers are kept, oldest forgotten first.
 
 One question is pending at a time: a new `choice` replaces the pending one, and the waiter the
 replaced one had is released with no answer rather than left asleep. An answer whose id is not
@@ -781,12 +793,15 @@ A question that ends — answered on one page, or withdrawn — is sent to every
 `{"type": "choice", "id": "...", "closed": true}`, which takes down the panel that question put up
 and leaves a newer one alone. Two pages are normal (the laptop and the phone) and only one of them
 can be pressed; a panel left up on the other would offer a press that answers nothing. Which option
-was chosen is not sent to the other pages: that is between the page pressed and zrb.
+was chosen is not sent to the other pages: that is between the page pressed and zrb. Posting that
+same shape with an id is how the asker withdraws a question it has stopped waiting for — the
+terminal answered first, or the turn was cancelled — and it leaves a question of another id alone.
 
 Nothing here reads the question or judges the answer: which options to offer, and what a label
 means, are zrb's. This side paints the panel (`#choice` in `zrb_avatar/face.html`, `showChoice` and
 `answerChoice` in `zrb_avatar/js/main.js`) and keeps the pending question (`ask_choice`,
-`answer_choice`, `wait_for_answer` and `close_choice` in `zrb_avatar/face/events.py`).
+`answer_choice`, `pending_choice`, `choice_answer`, `wait_for_answer`, `close_choice` and
+`withdraw_choice` in `zrb_avatar/face/events.py`).
 
 ### zrb settings it depends on
 
@@ -891,7 +906,7 @@ to zrb and the window connects to it.
 
 | File | Role |
 | --- | --- |
-| `zrb_avatar/zrb_init.py` & `zrb_avatar/zrb_plugin/` | The zrb integration, loaded as the `zrb_avatar.zrb_init` init module: multi-version zrb shim (`compat.py`), speech wrapper (`speech.py`), pose vocabulary/receipts (`pose_spec.py`), ambient sensing & proactive triggers (`sensing.py`), and the eleven `Avatar*` tools (`tools.py`). |
+| `zrb_avatar/zrb_init.py` & `zrb_avatar/zrb_plugin/` | The zrb integration, loaded as the `zrb_avatar.zrb_init` init module: multi-version zrb shim (`compat.py`), speech wrapper (`speech.py`), pose vocabulary/receipts (`pose_spec.py`), ambient sensing & proactive triggers (`sensing.py`), the eleven `Avatar*` tools (`tools.py`), and the page as a place to answer zrb's questions (`choice.py`). |
 | `zrb_avatar/client.py` | Sends events to the server: state and emotion from zrb's hooks, mouth openness from the loudness of the speech audio. Skips sending when the server is down. |
 | `zrb_avatar/server.py` | The runnable face server (Python standard library only): `python3 zrb_avatar/server.py` and `zrb-avatar serve` enter here, and it composes the `face/` modules into `serve()`/`main()` while re-exporting their public names. |
 | `zrb_avatar/face/` | The server's internals, one concern per module: `state.py` (mutable state and lock ordering), `policy.py` (autonomy and cover rules), `bus.py` (SSE fan-out), `catalog.py` (models and clips), `settings.py` (music, autonomy and model persistence), `capture.py` (snapshot and camera RPC), `events.py` (pose receipts, voice, view, choices and replay), and `http.py` (the request handler). They sit beside the focused helpers `config.py`, `assets.py`, `music.py`, `cameras.py`, `http_utils.py`, `auth.py`, `audio.py` and `typed.py`. |

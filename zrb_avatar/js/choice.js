@@ -1,6 +1,6 @@
 // Interactive choice panel (#choice) for answering zrb questions from the page.
 
-export function createChoice({ panel, header, question, options, count, onError }) {
+export function createChoice({ panel, header, context, question, options, count, onError }) {
   let shownChoice = null;
   let choiceRun = 0;
 
@@ -51,6 +51,9 @@ export function createChoice({ panel, header, question, options, count, onError 
     shownChoice = { ...msg, options: items };
     panel.hidden = false;
     header.textContent = typeof msg.header === 'string' ? msg.header : '';
+    // The facts zrb sent with the question, shown above it: without them a panel asks about
+    // something the person answering has to scroll back for.
+    if (context) context.textContent = typeof msg.context === 'string' ? msg.context.trim() : '';
     question.textContent = typeof msg.question === 'string' ? msg.question : '';
     options.textContent = '';
     items.forEach(option => options.append(buildButton(shownChoice, option)));

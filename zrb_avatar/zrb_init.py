@@ -17,6 +17,14 @@ from zrb import CFG
 os.environ.setdefault("_ZRB_ENV_PREFIX", CFG.ENV_PREFIX)
 
 from zrb_avatar.client import AVATAR_URL, ask, face_hooks, send, snapshot, with_mouth  # noqa: E402
+from zrb_avatar.zrb_plugin.choice import (  # noqa: E402
+    ANSWER_SECONDS,
+    POLL_SECONDS,
+    PagePicker,
+    PageUI,
+    enable_choice,
+    page_ui_factory,
+)
 from zrb_avatar.zrb_plugin.compat import (  # noqa: E402
     SpeechConfig,
     auto_approve,
@@ -103,6 +111,7 @@ from zrb_avatar.zrb_plugin.tools import (  # noqa: E402
 __all__ = [
     "ALL_OF_HER",
     "ALL_TOOLS",
+    "ANSWER_SECONDS",
     "AVATAR_URL",
     "AWAKE_HOURS",
     "Angles",
@@ -131,6 +140,7 @@ __all__ = [
     "MODEL_SECONDS",
     "MODEL_WAIT_SECONDS",
     "NOTHING_TO_SAY",
+    "POLL_SECONDS",
     "POSE_AXES",
     "POSE_BODY",
     "POSE_FINGERS",
@@ -144,6 +154,8 @@ __all__ = [
     "PRESENCE_SECONDS",
     "PRESENCE_SOURCES",
     "PROACTIVE_PROMPT",
+    "PagePicker",
+    "PageUI",
     "QuietSpeech",
     "SIDES",
     "TALK_FIRST",
@@ -165,7 +177,9 @@ __all__ = [
     "_worth_saying_back",
     "ask",
     "describe_took",
+    "enable_choice",
     "llm_chat",
+    "page_ui_factory",
     "presence_idle",
     "presence_size",
     "send",
@@ -180,7 +194,7 @@ __all__ = [
 
 
 def register(chat=llm_chat) -> None:
-    """Attach avatar speech, hooks, live context, tools, and sensing trigger to *chat*."""
+    """Attach avatar speech, hooks, live context, tools, the page's answers, and sensing to *chat*."""
     enable_speech(chat, SpeechConfig(backend=QuietSpeech()))
     chat.append_hook_factory(face_hooks)
     chat.prompt_manager.add_live_context("face", lambda _: _ambient_line())
@@ -189,6 +203,7 @@ def register(chat=llm_chat) -> None:
         chat.prepend_tool_policy(auto_approve(tool.__name__))
     chat.append_hook_factory(_track_busy)
     chat.append_trigger(sense_watch)
+    enable_choice(chat)
 
 
 register()

@@ -78,3 +78,6 @@ SNAPSHOT_INSIST_SECONDS = 2.0
 MAX_FRAME_BYTES = 24_000_000
 FRAME_SECONDS = 12.0
 POSED_KEPT = 3
+# Answers kept by question id: the asker reads one back after the press, and a question or two
+# behind it may still be in flight. Small on purpose -- it is a mailbox, not a log.
+CHOICE_ANSWERS_KEPT = 8

@@ -127,6 +127,13 @@ class Handler(BaseHTTPRequestHandler):
             if report is None:
                 return self.send_error(404, "no page has answered that pose yet")
             return self._send_json(report)
+        if path == "/choice":
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            key = query.get("id", [""])[0]
+            answer = events.choice_answer(key)
+            if answer is None:
+                return self.send_error(404, "that question has no answer yet")
+            return self._send_json({"id": key, "answer": answer})
         if path == "/music":
             return self._send_json(settings.music_state())
         if path == "/autonomy":
@@ -329,6 +336,9 @@ class Handler(BaseHTTPRequestHandler):
             if kind == "choice":
                 if not isinstance(event.get("id"), str) or not event["id"]:
                     return self.send_error(400, "a question is answered by its id")
+                if event.get("closed"):
+                    events.withdraw_choice(event["id"])
+                    return self._send_no_content()
                 events.ask_choice(event)
                 return self._send_no_content()
             if kind == "answer":
