@@ -37,10 +37,26 @@ export function renderMarkdown(text) {
   return `<p>${escaped}</p>`;
 }
 
+// A tool call arrives as one string — the tool, a middot, the words it gave for itself — because
+// the transcript is a capped list of entries and one entry per call is what keeps a turn's work
+// beside its sentence without pushing either out. The sheet splits it back apart to style the
+// two differently. No middot means a call that said nothing about itself.
+const MIDDOT = ' · ';
+
+export function toolLine(text) {
+  const whole = String(text ?? '');
+  const at = whole.indexOf(MIDDOT);
+  if (at < 0) return { name: whole.trim(), said: '' };
+  return {
+    name: whole.slice(0, at).trim(),
+    said: whole.slice(at + MIDDOT.length).trim(),
+  };
+}
+
 export function createHistory({ section, handle, log, newer }) {
   let open = false;
 
-  const turnCount = () => log.childElementCount;
+  const turnCount = () => log.querySelectorAll('.turn.you, .turn.her').length;
   const atTheEnd = () => log.scrollHeight - log.scrollTop - log.clientHeight < NEAR_THE_END;
 
   function toTheEnd() {
@@ -50,6 +66,23 @@ export function createHistory({ section, handle, log, newer }) {
 
   function turn(role, text) {
     const element = document.createElement('div');
+    if (role === 'tool') {
+      // Not part of the dialogue: a name and the words the tool gave for itself, in the muted
+      // line a log keeps, so the sheet still reads as a conversation with the work in it.
+      const { name, said } = toolLine(text);
+      element.className = 'turn tool';
+      const called = document.createElement('span');
+      called.className = 'name';
+      called.textContent = name;
+      element.append(called);
+      if (said) {
+        const words = document.createElement('span');
+        words.className = 'said';
+        words.textContent = said; // a command is not markdown: a backtick must show as itself
+        element.append(words);
+      }
+      return element;
+    }
     element.className = `turn ${role === 'user' ? 'you' : 'her'}`;
     const words = document.createElement('div');
     words.className = 'words';

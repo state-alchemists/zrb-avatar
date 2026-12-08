@@ -41,6 +41,14 @@ STATUS = {
     "attention": "(needs you…)",
     "permission": "(waiting for your answer…)",
 }
+# What a tool call leaves in the page's history: the tool's name and the words it gave for
+# itself. Only the two fields a tool writes for a person to read -- zrb's `purpose`, which
+# speech already says out loud, and another harness's `description` -- because this line is
+# stored and replayed to every page that connects. A command or a path is not that: it can
+# carry a token (`curl -H 'Authorization: Bearer ...'`), and a sheet is no place to keep one.
+# A tool that said neither is its name and nothing else, which is honest and leaks nothing.
+TOOL_SAYS = ("purpose", "description")
+TOOL_LINE = 90  # characters of a tool's own words one sheet entry carries
 
 
 def _headers(**extra: str) -> dict[str, str]:
@@ -203,6 +211,18 @@ def _resumes_conversation(context) -> bool:
     return bool(isinstance(data, dict) and data.get("history"))
 
 
+def _digest(tool_input) -> str:
+    """What a tool call was for, or what it was aimed at, on one line; "" when it said neither."""
+    if not isinstance(tool_input, dict):
+        return ""
+    for key in TOOL_SAYS:
+        value = tool_input.get(key)
+        if isinstance(value, str) and value.strip():
+            said = " ".join(value.split())  # a command on three lines is one line here
+            return said if len(said) <= TOOL_LINE else said[: TOOL_LINE - 1] + "…"
+    return ""
+
+
 def face_hooks(hooks) -> None:
     """Register hooks that send idle/thinking/tool/attention/permission, and zrb's emotions, to the face."""
     try:  # zrb 4.0 keeps the hook unit under capabilities/
@@ -321,3 +341,17 @@ def face_hooks(hooks) -> None:
 
     hooks.add_hook(unless_nested(user_turn), events=[HookEvent.USER_PROMPT_SUBMIT])
     hooks.add_hook(unless_nested(reply_turn), events=[HookEvent.STOP])
+
+    # A tool call in the same sheet. The page carried the words of a turn and nothing of the
+    # work between them, so a turn of thirty calls and one closing sentence read like a turn
+    # that did nothing -- worst on a phone, which is where the sheet is read. One entry per
+    # call: the tool, then the words it gave for itself. None of the result, on purpose: the
+    # reply says what came of it, and a log of output would bury the conversation under it.
+    async def tool_call(context):
+        name = (getattr(context, "tool_name", "") or "").strip()
+        if not name:  # a zrb too old to name the tool: the caption is all there is to say
+            return HookResult()
+        said = _digest(getattr(context, "tool_input", None))
+        return await add_turn("tool", f"{name} · {said}" if said else name)
+
+    hooks.add_hook(unless_nested(tool_call), events=[HookEvent.PRE_TOOL_USE])

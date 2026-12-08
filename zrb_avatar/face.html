@@ -117,6 +117,15 @@
     background: rgba(60, 200, 255, .12); border: 1px solid rgba(60, 200, 255, .28);
     border-radius: 12px; padding: 6px 10px;
   }
+  /* A tool call is not part of the dialogue, so it is not a bubble: a name, then the words the
+     tool gave for itself, in the muted monospace a log keeps its lines in. Thirty calls then
+     read as the work behind one sentence instead of thirty replies of hers. */
+  #history-log .turn.tool {
+    display: flex; gap: 8px; align-items: baseline; margin: 0 0 6px;
+    color: #93a9bb; font: 11px/1.5 monospace;
+  }
+  #history-log .turn.tool > .name { flex: none; color: #7fc9ea; }
+  #history-log .turn.tool > .said { overflow-wrap: anywhere; }
   /* A question zrb is waiting on: the page is the second place one can be answered, and the only one with
      a hand on it -- a phone in the room has no terminal in reach. The options are buttons rather than a
      list of words, because an answer is a press and a press needs a target; the panel takes its own

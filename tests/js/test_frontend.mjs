@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { POSES, HANDS, GESTURES, RANGE } from '../../zrb_avatar/js/pose_vocab.js';
 import { clamp, clampedPose, lookFactorOf, nums, springStep, vrmAxisSign } from '../../zrb_avatar/js/pose_math.js';
 import { RATE, samples } from '../../zrb_avatar/js/audio_worklets.js';
-import { renderMarkdown } from '../../zrb_avatar/js/history.js';
+import { renderMarkdown, toolLine } from '../../zrb_avatar/js/history.js';
 
 test('pose_vocab exports consistent vocabulary keys', () => {
   assert.ok(POSES.hands.includes('chest'));
@@ -60,6 +60,17 @@ test('audio_worklets samples decodes LE Int16 and preserves trailing odd byte', 
   const [pcm2, rest2] = samples(new Uint8Array([0x00]), rest1);
   assert.deepEqual(Array.from(pcm2), [2]);
   assert.equal(rest2.length, 0);
+});
+
+test('history toolLine splits a call into the tool and the words it gave', () => {
+  assert.deepEqual(toolLine('Bash · Check status of PRs 1198 and 1199'), {
+    name: 'Bash',
+    said: 'Check status of PRs 1198 and 1199',
+  });
+  // A call that said nothing about itself is its name, and only its name.
+  assert.deepEqual(toolLine('Read'), { name: 'Read', said: '' });
+  // Only the first middot is the separator: a tool's own words may carry one.
+  assert.deepEqual(toolLine('Grep · a · b'), { name: 'Grep', said: 'a · b' });
 });
 
 test('history renderMarkdown escapes HTML safely when marked/DOMPurify are absent', () => {
