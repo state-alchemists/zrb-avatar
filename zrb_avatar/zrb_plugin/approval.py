@@ -15,7 +15,6 @@ be pressed differently for no one's benefit.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import secrets
 
@@ -52,9 +51,12 @@ class PageApprovalChannel(AnyApprovalChannel):
     """The page, as one more approval channel: ask it, then read the button somebody pressed."""
 
     async def request_approval(self, context: ApprovalContext) -> ApprovalResult:
-        """Ask the pages about *context* and return the verdict a press posted."""
+        """Ask the pages about *context* and return the verdict some press posted."""
         key = secrets.token_hex(8)
-        if not await asyncio.to_thread(client.send, _approval_event(context, key)):
+        # Sent from here and not from a worker thread: a thread outlives the cancellation that
+        # ends this wait, so the close below could land before the question it closes and leave
+        # a panel showing the arguments of a call already decided.
+        if not client.send(_approval_event(context, key)):
             # The face is not running, so no page can answer. Raising drops this channel from
             # the race -- `MultiplexApprovalChannel` skips a channel that fails and waits on the
             # rest -- which leaves the terminal's prompt to answer alone.

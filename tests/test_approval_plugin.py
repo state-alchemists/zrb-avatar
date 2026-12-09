@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
+import time
 
 import pytest
 
@@ -128,6 +129,42 @@ def test_long_arguments_are_cut_to_what_a_panel_can_show(monkeypatch) -> None:
     # than painted as the word `None`.
     assert approval._arguments_line({"a": 1, "b": None, "c": ["x"]}) == 'a: 1\nc: ["x"]'
     assert approval._arguments_line(None) == ""
+
+
+def test_a_close_never_overtakes_the_question_it_closes(monkeypatch) -> None:
+    """The close lands after the question it closes, never before.
+
+    A question still on its way when the wait ends would otherwise arrive after its own close:
+    the server takes the close for an id it has never seen, then opens the panel on every page,
+    and the arguments of a call already decided stay up while the window is open. The question
+    is therefore sent as this coroutine's own work, with no await between it and the close.
+    """
+    sent: list[dict] = []
+    in_flight = threading.Event()
+
+    def slow(message: dict) -> bool:
+        if message.get("closed"):
+            sent.append(message)
+            return True
+        in_flight.set()
+        time.sleep(0.1)  # the POST is still on its way when the wait is cancelled
+        sent.append(message)
+        return True
+
+    monkeypatch.setattr(client, "send", slow)
+    monkeypatch.setattr(client, "ask", lambda path, timeout=2: None)
+
+    async def cancel_while_in_flight() -> None:
+        task = asyncio.create_task(
+            approval.PageApprovalChannel().request_approval(CALL)
+        )
+        assert await asyncio.to_thread(in_flight.wait, 1)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(cancel_while_in_flight())
+    assert [bool(message.get("closed")) for message in sent] == [False, True]
 
 
 def test_notifying_a_page_says_nothing(monkeypatch) -> None:
