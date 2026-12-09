@@ -35,6 +35,9 @@ if TYPE_CHECKING:
     AnyUIPicker = _ZrbObj
     ChoiceSpec = dict
     StdUI = _ZrbObj
+    AnyApprovalChannel = _ZrbObj
+    ApprovalContext = _ZrbObj
+    ApprovalResult = _ZrbObj
 else:
     from zrb import CFG
     from zrb.builtin import llm_chat
@@ -88,6 +91,19 @@ else:
         from zrb.llm.ui.any_ui_picker import AnyUIPicker, ChoiceSpec
         from zrb.llm.ui.fallback.std_ui import StdUI
 
+    try:
+        from zrb.llm.capabilities.approval import (
+            AnyApprovalChannel,
+            ApprovalContext,
+            ApprovalResult,
+        )
+    except ImportError:  # zrb < 4.0 keeps the approval unit at the top of zrb.llm
+        from zrb.llm.approval import (
+            AnyApprovalChannel,
+            ApprovalContext,
+            ApprovalResult,
+        )
+
 
 def get_remote_voice_url() -> str | None:
     """Read zrb's `get_remote_url()`, or None on older zrb releases without remote voice."""
@@ -123,8 +139,11 @@ def get_binary_content_cls():
 
 
 __all__ = [
+    "AnyApprovalChannel",
     "AnySpeechBackend",
     "AnyUIPicker",
+    "ApprovalContext",
+    "ApprovalResult",
     "CFG",
     "CameraConfig",
     "ChoiceSpec",

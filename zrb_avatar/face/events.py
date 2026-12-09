@@ -76,7 +76,12 @@ def pending_choice() -> dict:
 
 
 def ask_choice(event: dict) -> dict:
-    """Show *event* on the open pages as the question they answer, and return the wait record."""
+    """Show *event* on the open pages as the question they answer, and return the wait record.
+
+    Two askers use this: the `AskUserQuestion` picker and the approval channel, which asks the
+    same panel "may I run this?" with the call's arguments as the facts above it. One record,
+    one answer, one id -- a page answers a question and an approval with the same press.
+    """
     asked = {
         "id": event.get("id"),
         "event": dict(event),

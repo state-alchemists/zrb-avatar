@@ -44,14 +44,16 @@ class PagePicker(AnyUIPicker):
             # terminal's checkbox list can, and zrb drops this UI once it raises.
             raise NotImplementedError("the page answers one option per press, not several")
         key = secrets.token_hex(8)
-        if not await asyncio.to_thread(
-            client.send, _question_event(spec, key, options)
-        ):
+        # Sent from here and not from a worker thread. A thread outlives the cancellation that
+        # ends this wait, so a question still on its way would land *after* the close below and
+        # put a panel up that nothing reads. `client.send` is one small POST with a 0.2 s
+        # ceiling, and with no await inside it a cancellation cannot fall between the two.
+        if not client.send(_question_event(spec, key, options)):
             # The face is not running, so no page can answer: stepping aside now leaves the
             # question to the terminal, instead of reading for a page that is not there.
             raise LookupError("the face is not running, so no page can answer")
         try:
-            return await _read_answer(key)
+            return await read_answer(key)
         except BaseException:
             # Nobody waits any more -- the terminal answered, or the turn was cancelled -- so
             # the panel comes down. A question nothing is waiting on answers into nothing.
@@ -117,8 +119,13 @@ def _question_event(spec: ChoiceSpec, key: str, options: list) -> dict:
     }
 
 
-async def _read_answer(key: str) -> str:
-    """The label question *key* was answered with, read for as long as it is worth waiting."""
+async def read_answer(key: str) -> str:
+    """The label question *key* was answered with, read for as long as it is worth waiting.
+
+    Public because it is the second half of the panel rather than the picker's own business:
+    the approval channel (`zrb_plugin/approval.py`) asks the same panel a different question
+    and reads its press back the same way, and one read is what keeps the two waits one wait.
+    """
     end = time.monotonic() + ANSWER_SECONDS
     while time.monotonic() < end:
         answer = await asyncio.to_thread(client.ask, f"choice?id={key}", 0.5)
