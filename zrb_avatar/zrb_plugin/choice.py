@@ -51,7 +51,7 @@ class PagePicker(AnyUIPicker):
             # question to the terminal, instead of reading for a page that is not there.
             raise LookupError("the face is not running, so no page can answer")
         try:
-            return await _read_answer(key)
+            return await read_answer(key)
         except BaseException:
             # Nobody waits any more -- the terminal answered, or the turn was cancelled -- so
             # the panel comes down. A question nothing is waiting on answers into nothing.
@@ -117,8 +117,13 @@ def _question_event(spec: ChoiceSpec, key: str, options: list) -> dict:
     }
 
 
-async def _read_answer(key: str) -> str:
-    """The label question *key* was answered with, read for as long as it is worth waiting."""
+async def read_answer(key: str) -> str:
+    """The label question *key* was answered with, read for as long as it is worth waiting.
+
+    Public because it is the second half of the panel rather than the picker's own business:
+    the approval channel (`zrb_plugin/approval.py`) asks the same panel a different question
+    and reads its press back the same way, and one read is what keeps the two waits one wait.
+    """
     end = time.monotonic() + ANSWER_SECONDS
     while time.monotonic() < end:
         answer = await asyncio.to_thread(client.ask, f"choice?id={key}", 0.5)

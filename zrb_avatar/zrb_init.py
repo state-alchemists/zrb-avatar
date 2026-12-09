@@ -17,6 +17,10 @@ from zrb import CFG
 os.environ.setdefault("_ZRB_ENV_PREFIX", CFG.ENV_PREFIX)
 
 from zrb_avatar.client import AVATAR_URL, ask, face_hooks, send, snapshot, with_mouth  # noqa: E402
+from zrb_avatar.zrb_plugin.approval import (  # noqa: E402
+    PageApprovalChannel,
+    enable_approval,
+)
 from zrb_avatar.zrb_plugin.choice import (  # noqa: E402
     ANSWER_SECONDS,
     POLL_SECONDS,
@@ -154,6 +158,7 @@ __all__ = [
     "PRESENCE_SECONDS",
     "PRESENCE_SOURCES",
     "PROACTIVE_PROMPT",
+    "PageApprovalChannel",
     "PagePicker",
     "PageUI",
     "QuietSpeech",
@@ -177,6 +182,7 @@ __all__ = [
     "_worth_saying_back",
     "ask",
     "describe_took",
+    "enable_approval",
     "enable_choice",
     "llm_chat",
     "page_ui_factory",
@@ -194,7 +200,8 @@ __all__ = [
 
 
 def register(chat=llm_chat) -> None:
-    """Attach avatar speech, hooks, live context, tools, the page's answers, and sensing to *chat*."""
+    """Attach avatar speech, hooks, live context, tools, the page's answers and approvals,
+    and sensing to *chat*."""
     enable_speech(chat, SpeechConfig(backend=QuietSpeech()))
     chat.append_hook_factory(face_hooks)
     chat.prompt_manager.add_live_context("face", lambda _: _ambient_line())
@@ -204,6 +211,7 @@ def register(chat=llm_chat) -> None:
     chat.append_hook_factory(_track_busy)
     chat.append_trigger(sense_watch)
     enable_choice(chat)
+    enable_approval(chat)
 
 
 register()

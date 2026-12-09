@@ -803,6 +803,39 @@ means, are zrb's. This side paints the panel (`#choice` in `zrb_avatar/face.html
 `answer_choice`, `pending_choice`, `choice_answer`, `wait_for_answer`, `close_choice` and
 `withdraw_choice` in `zrb_avatar/face/events.py`).
 
+### An approval on the page
+
+A tool call that needs permission is a question with two answers, so it is put on the same panel
+rather than a second one: `zrb_avatar/zrb_plugin/approval.py` adds an approval channel that asks
+it.
+
+```json
+{"type": "choice", "id": "a-1", "header": "approval",
+ "question": "Allow execute_shell_command to run?",
+ "context": "command: rm -rf build\ncwd: /Users/go/zrb",
+ "options": [{"label": "Approve"}, {"label": "Deny"}], "total": 1, "index": 1}
+```
+
+`context` is the call's arguments, one `name: value` line each, a string shown as itself and
+anything else as JSON. They are shown and not stored: the question lives in the server's memory
+for as long as it is open and never reaches the transcript, because the arguments are exactly
+where a token or a key would be. The whole of it is cut at 1200 characters with a `…` that says it
+was cut — a panel nobody can read on a phone is a press nobody can make — while the terminal's own
+prompt still prints the call in full.
+
+The press comes back as it does for any question, `{"type": "answer", "id": "a-1", "choice":
+"Approve"}`, and the channel reads it at `GET /choice?id=a-1` and turns it into zrb's verdict.
+Only `Approve` approves: `Deny`, an empty answer, and anything else deny, the last two saying what
+was said. A page cannot approve a call by posting some other word, which is the same rule the
+terminal channel keeps — a line that is not an approval is a denial carrying what was typed.
+
+Two things answer at once, on purpose. zrb wraps a channel it is given with its terminal prompt
+(`zrb.llm.engine.agent.run.setup`), runs both, and takes whichever answers first; the loser is
+cancelled, and that cancellation is what takes the panel down when the terminal answered first.
+When no face is running the channel raises, drops out of that race, and leaves the terminal to ask
+alone — a machine without a window behaves exactly as it did before. The page is never the only
+place the question is asked, and never the deciding one: it is one more hand on it.
+
 ### zrb settings it depends on
 
 | Setting | Why it matters |
@@ -906,7 +939,7 @@ to zrb and the window connects to it.
 
 | File | Role |
 | --- | --- |
-| `zrb_avatar/zrb_init.py` & `zrb_avatar/zrb_plugin/` | The zrb integration, loaded as the `zrb_avatar.zrb_init` init module: multi-version zrb shim (`compat.py`), speech wrapper (`speech.py`), pose vocabulary/receipts (`pose_spec.py`), ambient sensing & proactive triggers (`sensing.py`), the eleven `Avatar*` tools (`tools.py`), and the page as a place to answer zrb's questions (`choice.py`). |
+| `zrb_avatar/zrb_init.py` & `zrb_avatar/zrb_plugin/` | The zrb integration, loaded as the `zrb_avatar.zrb_init` init module: multi-version zrb shim (`compat.py`), speech wrapper (`speech.py`), pose vocabulary/receipts (`pose_spec.py`), ambient sensing & proactive triggers (`sensing.py`), the eleven `Avatar*` tools (`tools.py`), the page as a place to answer zrb's questions (`choice.py`), and the page as a place to approve a tool call (`approval.py`). |
 | `zrb_avatar/client.py` | Sends events to the server: state and emotion from zrb's hooks, mouth openness from the loudness of the speech audio. Skips sending when the server is down. |
 | `zrb_avatar/server.py` | The runnable face server (Python standard library only): `python3 zrb_avatar/server.py` and `zrb-avatar serve` enter here, and it composes the `face/` modules into `serve()`/`main()` while re-exporting their public names. |
 | `zrb_avatar/face/` | The server's internals, one concern per module: `state.py` (mutable state and lock ordering), `policy.py` (autonomy and cover rules), `bus.py` (SSE fan-out), `catalog.py` (models and clips), `settings.py` (music, autonomy and model persistence), `capture.py` (snapshot and camera RPC), `events.py` (pose receipts, voice, view, choices and replay), and `http.py` (the request handler). They sit beside the focused helpers `config.py`, `assets.py`, `music.py`, `cameras.py`, `http_utils.py`, `auth.py`, `audio.py` and `typed.py`. |
