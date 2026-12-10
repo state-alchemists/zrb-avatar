@@ -71,7 +71,11 @@ REFLEX = env_flag(env_name("REFLEX"))
 # Request & state limits.
 MAX_EVENT_BYTES = 65536
 DRAIN_TIMEOUT_SECONDS = 2.0
-TRANSCRIPT_MESSAGES = 200
+# The sheet keeps the last turns whole, and only the tail of each turn's calls: an entry cap
+# gave the whole sheet to the turn that ran thirty tools, and the call that pushed it over
+# the cap was the one it deleted first.
+TRANSCRIPT_TURNS = 100
+TRANSCRIPT_CALLS_PER_TURN = 5
 MAX_SNAPSHOT_BYTES = 16_000_000
 SNAPSHOT_SECONDS = 6.0
 SNAPSHOT_INSIST_SECONDS = 2.0
