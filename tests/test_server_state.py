@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from tests.conftest import next_event
 from zrb_avatar import music, server
 from zrb_avatar.config import CHOICE_ANSWERS_KEPT
-from zrb_avatar.face import state
+from zrb_avatar.face import state, transcript
 
 
 def test_music_state_manual_override_and_watchers(live_server) -> None:
@@ -210,16 +210,21 @@ def test_transcript_draft_replacement_replay_and_cap(live_server) -> None:
     finally:
         conn.close()
 
-    saved_cap = server.TRANSCRIPT_MESSAGES
-    server.TRANSCRIPT_MESSAGES = 2
+    # A turn is the user's message and everything said after it. With room for one turn, the
+    # whole of the first goes -- the draft and its replacement alike -- because a turn is not
+    # an entry to be counted.
+    saved_turns = server.TRANSCRIPT_TURNS
+    server.TRANSCRIPT_TURNS = 1
     try:
         assert live_server.post("/event", '{"type":"message","role":"user","text":"third"}')[0] == 204
-        assert [t["text"] for t in state.transcript] == ["**hi**", "third"]
+        assert [t["text"] for t in state.transcript] == ["third"]
+        assert live_server.post("/event", '{"type":"message","role":"assistant","text":"again"}')[0] == 204
+        assert [t["text"] for t in state.transcript] == ["third", "again"]
     finally:
-        server.TRANSCRIPT_MESSAGES = saved_cap
+        server.TRANSCRIPT_TURNS = saved_turns
 
 
-def test_transcript_takes_a_tool_call_and_gives_it_up_before_the_words(live_server) -> None:
+def test_transcript_keeps_the_tail_of_a_turns_calls(live_server) -> None:
     conn, stream = live_server.open_events()
     try:
         assert live_server.post("/event", '{"type":"message","role":"user","text":"go"}')[0] == 204
@@ -238,25 +243,78 @@ def test_transcript_takes_a_tool_call_and_gives_it_up_before_the_words(live_serv
         # Still not a role of its own: a call is a line, not a message of the conversation.
         assert live_server.post("/event", '{"type":"message","role":"system","text":"no"}')[0] == 400
 
-        saved_cap = server.TRANSCRIPT_MESSAGES
-        server.TRANSCRIPT_MESSAGES = 2
+        saved_tail = server.TRANSCRIPT_CALLS_PER_TURN
+        server.TRANSCRIPT_CALLS_PER_TURN = 1
         try:
-            assert live_server.post("/event", '{"type":"message","role":"assistant","text":"done"}')[0] == 204
-            # Three entries, room for two: the call goes and the conversation stays. The page
-            # already open appended every turn itself, so it is sent the history again rather
-            # than the new turn alone -- otherwise it keeps an entry the server has dropped.
+            # One call to a turn, and the second one pushes the first out. The page already
+            # open appended that call itself, so it is sent the history again rather than the
+            # new turn alone -- otherwise it keeps an entry the server has dropped.
+            assert (
+                live_server.post(
+                    "/event", '{"type":"message","role":"tool","text":"Read · a.py"}'
+                )[0]
+                == 204
+            )
             assert next_event(stream) == {
                 "type": "history",
                 "messages": [
                     {"type": "message", "role": "user", "text": "go"},
-                    {"type": "message", "role": "assistant", "text": "done"},
+                    {"type": "message", "role": "tool", "text": "Read · a.py"},
                 ],
             }
-            assert [t["text"] for t in state.transcript] == ["go", "done"]
+            assert [t["text"] for t in state.transcript] == ["go", "Read · a.py"]
+            assert live_server.post("/event", '{"type":"message","role":"assistant","text":"done"}')[0] == 204
+            # The words join the turn without pushing anything out: the tail is a bound per
+            # turn, not a budget the next entry can spend.
+            assert next_event(stream) == {
+                "type": "message",
+                "role": "assistant",
+                "text": "done",
+            }
+            assert [t["text"] for t in state.transcript] == ["go", "Read · a.py", "done"]
         finally:
-            server.TRANSCRIPT_MESSAGES = saved_cap
+            server.TRANSCRIPT_CALLS_PER_TURN = saved_tail
     finally:
         conn.close()
+
+
+def test_transcript_trims_by_turn_and_never_drops_the_call_that_just_arrived() -> None:
+    """The entry that pushes the sheet past a limit is the entry that stays."""
+    saved_turns = server.TRANSCRIPT_TURNS
+    saved_tail = server.TRANSCRIPT_CALLS_PER_TURN
+    state.transcript.clear()
+    state.transcript.extend(
+        {"type": "message", "role": role, "text": text}
+        for role, text in (
+            ("user", "one"),
+            ("assistant", "a"),
+            ("user", "two"),
+            ("tool", "Bash · 1"),
+            ("tool", "Bash · 2"),
+            ("tool", "Bash · 3"),
+        )
+    )
+    server.TRANSCRIPT_TURNS, server.TRANSCRIPT_CALLS_PER_TURN = 2, 2
+    try:
+        assert transcript.trim(state.transcript) is True
+        assert [t["text"] for t in state.transcript] == ["one", "a", "two", "Bash · 2", "Bash · 3"]
+
+        # Two turns were allowed and three are not: the oldest turn goes whole.
+        server.TRANSCRIPT_TURNS = 1
+        assert transcript.trim(state.transcript) is True
+        assert [t["text"] for t in state.transcript] == ["two", "Bash · 2", "Bash · 3"]
+
+        # The call arriving now is the newest of the tail, so a full turn drops an older one
+        # rather than itself -- which is what the entry cap got wrong.
+        state.transcript.append({"type": "message", "role": "tool", "text": "Bash · 4"})
+        assert transcript.trim(state.transcript) is True
+        assert [t["text"] for t in state.transcript] == ["two", "Bash · 3", "Bash · 4"]
+
+        # Nothing over either limit: nothing goes, and an open page can keep appending.
+        assert transcript.trim(state.transcript) is False
+    finally:
+        server.TRANSCRIPT_TURNS, server.TRANSCRIPT_CALLS_PER_TURN = saved_turns, saved_tail
+        state.transcript.clear()
 
 
 def test_choice_rpc_replay_ordering_and_lock_invariants(live_server) -> None:
