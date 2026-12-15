@@ -117,7 +117,7 @@ def _proactive(text: str, channel: str, attachments: tuple = ()) -> TriggerInput
     instruction = PROACTIVE_PROMPT.replace("{nothing_to_say}", NOTHING_TO_SAY).strip()
     return TriggerInput(
         text=(
-            f"[{channel}, not typed by the user] {text}"
+            f"[SYSTEM {channel.upper()}, not typed by the user] {text}"
             + (f" {instruction}" if instruction else "")
         ),
         attachments=attachments,
