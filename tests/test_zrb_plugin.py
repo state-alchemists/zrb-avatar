@@ -152,6 +152,18 @@ def test_sensing_presence_and_ambient_line(monkeypatch) -> None:
         sensing._face.update(saved_face)
 
 
+def test_proactive_turn_opens_with_system_marker(monkeypatch) -> None:
+    """A talk-first turn is not typed by the user; the `[SYSTEM ` opening says so to the agent."""
+    saved = dict(sensing._companion)
+    try:
+        for channel in ("view", "camera", "idle-timer"):
+            text = sensing._proactive("hello", channel).text
+            assert text.startswith(f"[SYSTEM {channel.upper()}, not typed by the user] hello")
+    finally:
+        sensing._companion.clear()
+        sensing._companion.update(saved)
+
+
 def test_all_zrb_imports_in_plugin_resolve() -> None:
     """Every `from zrb... import ...` in zrb_init.py and zrb_plugin/ resolves (or has a working fallback)."""
     pkg_root = Path(__file__).resolve().parent.parent / "zrb_avatar"
