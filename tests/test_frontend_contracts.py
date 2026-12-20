@@ -105,6 +105,10 @@ def test_face_html_dom_contract() -> None:
         assert f'id="{required_id}"' in html, required_id
     assert re.search(r'<section id="choice"[^>]*\bhidden\b', html)
     assert re.search(r"#choice\[hidden\]\s*\{\s*display:\s*none", html)
+    assert re.search(r'<div id="choice-context"[^>]*class="[^"]*\bmarkdown\b', html)
+    assert re.search(r'<div id="choice-question"[^>]*class="[^"]*\bmarkdown\b', html)
+    main_js = (JS_DIR / "main.js").read_text(encoding="utf-8")
+    assert re.search(r"desktop\.watch\([^)]*#choice\b", main_js)
 
 
 def test_tools_cli_help_and_all_js_syntax_with_node() -> None:

@@ -91,23 +91,25 @@
   }
   #history.open #history-log { display: block; }
   /* What markdown brings with it. Code never wraps -- a wrapped command reads as two commands -- and a
-     table or a wide diagram scrolls sideways rather than reshaping the sheet. */
-  #history-log > *:first-child { margin-top: 0; }
-  #history-log > *:last-child { margin-bottom: 0; }
-  #history-log p, #history-log ul, #history-log ol, #history-log pre, #history-log table { margin: 0 0 9px; }
-  #history-log ul, #history-log ol { padding-left: 20px; }
-  #history-log h1, #history-log h2, #history-log h3 { font-size: 14px; margin: 0 0 6px; }
-  #history-log pre {
+     table or a wide diagram scrolls sideways rather than reshaping the sheet. Shared between the
+     history sheet and the choice panel so markdown reads the same in both. */
+  .markdown > *:first-child { margin-top: 0; }
+  .markdown > *:last-child { margin-bottom: 0; }
+  .markdown p, .markdown ul, .markdown ol, .markdown pre, .markdown table { margin: 0 0 9px; }
+  .markdown p:last-child, .markdown ul:last-child, .markdown ol:last-child, .markdown pre:last-child, .markdown table:last-child { margin-bottom: 0; }
+  .markdown ul, .markdown ol { padding-left: 20px; }
+  .markdown h1, .markdown h2, .markdown h3 { font-size: 14px; margin: 0 0 6px; }
+  .markdown pre {
     background: rgba(0, 0, 0, .55); border-radius: 8px; padding: 8px 10px; overflow-x: auto;
     font: 12px/1.45 monospace; color: #cfe9ff;
   }
-  #history-log code { font: 12px/1.45 monospace; color: #bfe6ff; }
-  #history-log pre code { color: inherit; }
-  #history-log blockquote { margin: 0 0 9px; padding-left: 10px; border-left: 2px solid rgba(60, 200, 255, .4); color: #b9cee0; }
-  #history-log table { border-collapse: collapse; display: block; overflow-x: auto; }
-  #history-log th, #history-log td { border: 1px solid rgba(60, 200, 255, .25); padding: 3px 7px; text-align: left; }
-  #history-log a { color: var(--glow); }
-  #history-log img { max-width: 100%; border-radius: 8px; }
+  .markdown code { font: 12px/1.45 monospace; color: #bfe6ff; }
+  .markdown pre code { color: inherit; }
+  .markdown blockquote { margin: 0 0 9px; padding-left: 10px; border-left: 2px solid rgba(60, 200, 255, .4); color: #b9cee0; }
+  .markdown table { border-collapse: collapse; display: block; overflow-x: auto; max-width: 100%; }
+  .markdown th, .markdown td { border: 1px solid rgba(60, 200, 255, .25); padding: 3px 7px; text-align: left; }
+  .markdown a { color: var(--glow); }
+  .markdown img { max-width: 100%; border-radius: 8px; }
   /* A turn: hers is the page's own voice, so it reads as a letter; the user's is quoted back, tinted and
      set to the right, because the same words in the same shape would make a dialogue look like a list. */
   #history-log .turn { margin: 0 0 12px; }
@@ -132,11 +134,20 @@
      backdrop, as the sheet does, since it floats over her and a line of words over her boots is
      unreadable. Hidden until a question arrives, and taken down by the press that answers it. */
   #choice {
-    pointer-events: auto; box-sizing: border-box; width: 100%;
+    pointer-events: auto; position: relative; z-index: 10; box-sizing: border-box; width: 100%;
     display: flex; flex-direction: column; gap: 6px;
+    max-height: 75vh; max-height: 75dvh; overflow-y: auto; overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
     background: rgba(10, 10, 16, .9); border: 1px solid rgba(60, 200, 255, .35);
     border-radius: 14px; padding: 10px 12px;
     color: #e8f4ff; font: 13px/1.5 -apple-system, system-ui, sans-serif;
+  }
+  #choice > * { flex: none; }
+  /* In the desktop window, the transparent sides may hang past the screen edge (app/main.js), and
+     #controls floats beside her feet. Keeping #choice fixed above #controls and sized inside the
+     visible portion of the window (js/hud.js placeChoice) ensures nothing is clipped or covered. */
+  html.app #choice {
+    position: fixed; left: 8px; right: 8px; bottom: 8px; width: auto;
   }
   /* `hidden` is the browser's own rule, and the `display` above would take it away: a page nobody is
      asking a question has no box on screen. */
@@ -148,17 +159,29 @@
   }
   /* The facts zrb sent with the question, so a page needs no scroll back to answer: quieter than the
      question, because the question is what is being asked and this is only what it is asked about. */
-  #choice-context { margin: 0; color: #9fb6c9; font-size: 12px; white-space: pre-wrap; }
-  #choice-question { margin: 0; white-space: pre-wrap; }
+  #choice-context { margin: 0; color: #9fb6c9; font-size: 12px; overflow-wrap: break-word; }
+  #choice-question { margin: 0; overflow-wrap: break-word; }
+  #choice-context p, #choice-context ul, #choice-context ol, #choice-context pre, #choice-context table,
+  #choice-question p, #choice-question ul, #choice-question ol, #choice-question pre, #choice-question table {
+    margin: 0 0 6px;
+  }
+  #choice-context p:last-child, #choice-context ul:last-child, #choice-context ol:last-child,
+  #choice-context pre:last-child, #choice-context table:last-child,
+  #choice-question p:last-child, #choice-question ul:last-child, #choice-question ol:last-child,
+  #choice-question pre:last-child, #choice-question table:last-child {
+    margin-bottom: 0;
+  }
   #choice-options { display: flex; flex-direction: column; gap: 6px; }
   #choice-options button {
     pointer-events: auto; cursor: pointer; text-align: left;
+    white-space: normal; overflow-wrap: break-word;
     font: 13px/1.45 monospace; color: #eaf6ff; background: rgba(60, 200, 255, .1);
     border: 1px solid rgba(60, 200, 255, .35); border-radius: 10px; padding: 6px 10px;
   }
   #choice-options button:hover { border-color: var(--glow); background: rgba(60, 200, 255, .18); }
   /* A note under the option it belongs to: what the label means, when zrb has more to say than a name. */
   #choice-options .description { display: block; color: #9fb6c9; font-size: 11px; }
+  #choice-options .description code { font: inherit; color: #bfe6ff; }
   #choice-count { margin: 0; color: #7d94ad; font: 11px/1.4 monospace; text-align: right; }
   /* The foot of the window: the app hides the manual, so the row carries the things a hand needs
      without it -- what she is doing, the microphone, her voice, the camera, and the screen's own light --
@@ -259,7 +282,7 @@
        under a finger that is reading (js/history.js decides). -->
   <section id="history" aria-label="the conversation so far">
     <button type="button" id="history-handle" aria-expanded="false" aria-controls="history-log" hidden></button>
-    <div id="history-log" role="log" aria-live="polite"></div>
+    <div id="history-log" class="markdown" role="log" aria-live="polite"></div>
     <button type="button" id="history-new" hidden>↓ newer</button>
   </section>
   <!-- A question zrb is waiting on, and the answer it takes: one button per option, built from the
@@ -269,8 +292,8 @@
        nobody is told about is a turn that waits for ever. -->
   <section id="choice" aria-label="a question waiting for an answer" aria-live="assertive" hidden>
     <p id="choice-header"></p>
-    <p id="choice-context"></p>
-    <p id="choice-question"></p>
+    <div id="choice-context" class="markdown"></div>
+    <div id="choice-question" class="markdown"></div>
     <span id="choice-options"></span>
     <p id="choice-count"></p>
   </section>

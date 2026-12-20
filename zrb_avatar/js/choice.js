@@ -1,12 +1,14 @@
 // Interactive choice panel (#choice) for answering zrb questions from the page.
+import { renderInlineMarkdown, renderMarkdown } from './history.js';
 
-export function createChoice({ panel, header, context, question, options, count, onError }) {
+export function createChoice({ panel, header, context, question, options, count, onError, onToggle }) {
   let shownChoice = null;
   let choiceRun = 0;
 
   function hide() {
     shownChoice = null;
     if (panel) panel.hidden = true;
+    onToggle?.(false);
   }
 
   function answer(id, choice) {
@@ -33,7 +35,7 @@ export function createChoice({ panel, header, context, question, options, count,
     if (description) {
       const note = document.createElement('span');
       note.className = 'description';
-      note.textContent = description;
+      note.innerHTML = renderInlineMarkdown(description);
       button.append(note);
     }
     button.addEventListener('click', () => answer(current.id, label));
@@ -53,12 +55,15 @@ export function createChoice({ panel, header, context, question, options, count,
     header.textContent = typeof msg.header === 'string' ? msg.header : '';
     // The facts zrb sent with the question, shown above it: without them a panel asks about
     // something the person answering has to scroll back for.
-    if (context) context.textContent = typeof msg.context === 'string' ? msg.context.trim() : '';
-    question.textContent = typeof msg.question === 'string' ? msg.question : '';
+    const contextText = typeof msg.context === 'string' ? msg.context.trim() : '';
+    if (context) context.innerHTML = contextText ? renderMarkdown(contextText) : '';
+    const questionText = typeof msg.question === 'string' ? msg.question.trim() : '';
+    question.innerHTML = questionText ? renderMarkdown(questionText) : '';
     options.textContent = '';
     items.forEach(option => options.append(buildButton(shownChoice, option)));
     const total = Number(msg.total);
     count.textContent = total > 1 ? `${Number(msg.index) || 1} of ${total}` : '';
+    onToggle?.(true);
   }
 
   return { show, hide };

@@ -22,6 +22,12 @@ export function reachNothingRemote(container) {
   }
 }
 
+const INLINE_FORBID = ['a', 'button', 'input', 'textarea', 'select', 'form', 'label', 'img'];
+
+function escapeHtml(text) {
+  return text.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+}
+
 export function renderMarkdown(text) {
   const marked = globalThis.marked;
   const purify = globalThis.DOMPurify;
@@ -33,8 +39,19 @@ export function renderMarkdown(text) {
     reachNothingRemote(clean.content);
     return clean.innerHTML;
   }
-  const escaped = text.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
-  return `<p>${escaped}</p>`;
+  return `<p>${escapeHtml(text)}</p>`;
+}
+
+export function renderInlineMarkdown(text) {
+  const marked = globalThis.marked;
+  const purify = globalThis.DOMPurify;
+  if (marked && purify) {
+    return purify.sanitize(
+      marked.parseInline(text, { gfm: true, breaks: true, async: false }),
+      { FORBID_TAGS: INLINE_FORBID },
+    );
+  }
+  return escapeHtml(text);
 }
 
 // A tool call arrives as one string — the tool, a middot, the words it gave for itself — because
