@@ -1,10 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 
 import { POSES, HANDS, GESTURES, RANGE } from '../../zrb_avatar/js/pose_vocab.js';
 import { clamp, clampedPose, lookFactorOf, nums, springStep, vrmAxisSign } from '../../zrb_avatar/js/pose_math.js';
 import { RATE, samples } from '../../zrb_avatar/js/audio_worklets.js';
-import { renderMarkdown, toolLine } from '../../zrb_avatar/js/history.js';
+import { renderInlineMarkdown, renderMarkdown, toolLine } from '../../zrb_avatar/js/history.js';
+import { createChoice } from '../../zrb_avatar/js/choice.js';
+import { createDesktop } from '../../zrb_avatar/js/desktop.js';
+
+const require = createRequire(import.meta.url);
+const marked = require('../../zrb_avatar/js/marked.js');
 
 test('pose_vocab exports consistent vocabulary keys', () => {
   assert.ok(POSES.hands.includes('chest'));
@@ -75,4 +81,241 @@ test('history toolLine splits a call into the tool and the words it gave', () =>
 
 test('history renderMarkdown escapes HTML safely when marked/DOMPurify are absent', () => {
   assert.equal(renderMarkdown('<script>alert(1)</script>'), '<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>');
+  assert.equal(renderInlineMarkdown('<b>hi</b>'), '&lt;b&gt;hi&lt;/b&gt;');
+});
+
+function makeFakeNode(tag = 'div') {
+  const listeners = new Map();
+  let text = '';
+  const node = {
+    tagName: tag.toUpperCase(),
+    hidden: false,
+    isConnected: true,
+    className: '',
+    type: '',
+    innerHTML: '',
+    children: [],
+    rect: { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 },
+    get textContent() {
+      return text;
+    },
+    set textContent(value) {
+      text = String(value ?? '');
+      this.children = [];
+    },
+    getBoundingClientRect() {
+      return this.hidden ? { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 } : this.rect;
+    },
+    append(...items) {
+      for (const item of items) {
+        if (typeof item === 'string') {
+          text += item;
+        } else {
+          item.parentNode = this;
+          this.children.push(item);
+        }
+      }
+    },
+    contains(other) {
+      for (let cur = other; cur; cur = cur.parentNode) {
+        if (cur === this) return true;
+      }
+      return false;
+    },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    dispatch(type, event = {}) {
+      for (const fn of listeners.get(type) ?? []) fn(event);
+    },
+    querySelectorAll() {
+      return [];
+    },
+  };
+  return node;
+}
+
+test('choice renders GFM markdown tables in context/question, inline markdown in description, and posts raw label on click', async () => {
+  const savedMarked = globalThis.marked;
+  const savedPurify = globalThis.DOMPurify;
+  const savedDocument = globalThis.document;
+  const savedFetch = globalThis.fetch;
+
+  const sanitizeCalls = [];
+  globalThis.marked = marked;
+  globalThis.DOMPurify = {
+    sanitize(html, opts) {
+      sanitizeCalls.push(opts ?? null);
+      return html;
+    },
+  };
+  globalThis.document = {
+    createElement(tag) {
+      const node = makeFakeNode(tag);
+      if (tag === 'template') {
+        node.content = { querySelectorAll: () => [] };
+      }
+      return node;
+    },
+  };
+
+  const posted = [];
+  globalThis.fetch = async (url, init) => {
+    posted.push({ url, body: JSON.parse(init.body) });
+    return { ok: true, status: 204 };
+  };
+
+  try {
+    const panel = makeFakeNode('section');
+    panel.hidden = true;
+    const header = makeFakeNode('p');
+    const context = makeFakeNode('div');
+    const question = makeFakeNode('div');
+    const options = makeFakeNode('span');
+    const count = makeFakeNode('p');
+    const toggled = [];
+
+    const choice = createChoice({
+      panel,
+      header,
+      context,
+      question,
+      options,
+      count,
+      onToggle: open => toggled.push(open),
+    });
+
+    choice.show({
+      id: 'q1',
+      header: 'layout',
+      context: 'Measured:\n\n| arrangement | size |\n|---|---|\n| column | 2,200 x 4,728 |',
+      question: 'Which **shape** do you want?',
+      options: [
+        { label: 'Two rows of four', description: 'Use `7,557 x 1,428` **compact** layout' },
+      ],
+      index: 1,
+      total: 1,
+    });
+
+    assert.equal(panel.hidden, false);
+    assert.deepEqual(toggled, [true]);
+    assert.match(context.innerHTML, /<table>[\s\S]*<th>arrangement<\/th>[\s\S]*<td>column<\/td>/);
+    assert.match(question.innerHTML, /<strong>shape<\/strong>/);
+    assert.equal(options.children.length, 1);
+
+    const button = options.children[0];
+    assert.equal(button.textContent, 'Two rows of four');
+    assert.equal(button.children.length, 1);
+    assert.match(button.children[0].innerHTML, /<code>7,557 x 1,428<\/code>/);
+    assert.match(button.children[0].innerHTML, /<strong>compact<\/strong>/);
+    // Inline description sanitizer forbids interactive tags inside <button>.
+    assert.ok(sanitizeCalls.some(opts => Array.isArray(opts?.FORBID_TAGS) && opts.FORBID_TAGS.includes('a')));
+
+    // Empty context stays empty so CSS :empty hides it.
+    choice.show({
+      id: 'q2',
+      header: 'approval',
+      context: '   ',
+      question: 'Allow?',
+      options: [{ label: 'Approve' }],
+    });
+    assert.equal(context.innerHTML, '');
+
+    // Clicking the button hides the panel, notifies onToggle(false), and posts the raw label.
+    options.children[0].dispatch('click');
+    await Promise.resolve();
+    assert.equal(panel.hidden, true);
+    assert.equal(toggled.at(-1), false);
+    assert.deepEqual(posted, [{ url: 'event', body: { type: 'answer', id: 'q2', choice: 'Approve' } }]);
+  } finally {
+    globalThis.marked = savedMarked;
+    globalThis.DOMPurify = savedPurify;
+    globalThis.document = savedDocument;
+    globalThis.fetch = savedFetch;
+  }
+});
+
+test('desktop watch tracks overlapping controls and syncs hover when a panel opens or hides under the pointer', () => {
+  const savedAddEventListener = globalThis.addEventListener;
+  const savedDocument = globalThis.document;
+
+  const windowListeners = new Map();
+  globalThis.addEventListener = (type, fn) => {
+    if (!windowListeners.has(type)) windowListeners.set(type, []);
+    windowListeners.get(type).push(fn);
+  };
+  const dispatchWindow = (type, event = {}) => {
+    for (const fn of windowListeners.get(type) ?? []) fn(event);
+  };
+  const docNode = makeFakeNode('document');
+  globalThis.document = docNode;
+
+  try {
+    const canvas = makeFakeNode('canvas');
+    canvas.height = 400;
+    canvas.setPointerCapture = () => {};
+    let pixelAlpha = 0;
+    const renderer = {
+      domElement: canvas,
+      getPixelRatio: () => 1,
+      getContext: () => ({
+        readPixels(_x, _y, _w, _h, _fmt, _type, out) {
+          out[3] = pixelAlpha;
+        },
+      }),
+    };
+    const hoverCalls = [];
+    const app = {
+      hover: value => hoverCalls.push(value),
+      drag: () => {},
+    };
+
+    const desktop = createDesktop(renderer, app);
+    const choicePanel = makeFakeNode('section');
+    choicePanel.hidden = true;
+    choicePanel.rect = { left: 10, top: 200, right: 310, bottom: 390, width: 300, height: 190 };
+    const button = makeFakeNode('button');
+    button.rect = { left: 50, top: 250, right: 150, bottom: 280, width: 100, height: 30 };
+
+    desktop.watch([choicePanel, button]);
+
+    // Move cursor over where #choice will appear while it is still hidden.
+    dispatchWindow('pointermove', { clientX: 100, clientY: 260, target: canvas });
+    assert.deepEqual(hoverCalls, []);
+
+    // Panel opens directly under the stationary cursor: sync() enables clicks immediately.
+    choicePanel.hidden = false;
+    desktop.sync();
+    assert.deepEqual(hoverCalls, [true]);
+
+    // Entering and leaving an overlapping watched button keeps hover active while still in #choice.
+    button.dispatch('pointerenter');
+    button.dispatch('pointerleave');
+    assert.deepEqual(hoverCalls, [true]);
+
+    // Even if her body pixel is behind #choice, takes() will not start a window drag over a control.
+    pixelAlpha = 255;
+    desktop.drawn();
+    assert.equal(desktop.takes({ button: 0 }), false);
+
+    // Panel hides after clicking an option over an overlapping control: revealed control keeps hover.
+    pixelAlpha = 0;
+    dispatchWindow('pointermove', { clientX: 100, clientY: 260, target: choicePanel });
+    desktop.drawn();
+    choicePanel.hidden = true;
+    desktop.sync();
+    assert.equal(hoverCalls.at(-1), true);
+
+    // Panel opens and hides where only transparent canvas is behind it: click-through is restored.
+    choicePanel.hidden = false;
+    dispatchWindow('pointermove', { clientX: 250, clientY: 320, target: choicePanel });
+    desktop.drawn();
+    choicePanel.hidden = true;
+    desktop.sync();
+    assert.equal(hoverCalls.at(-1), false);
+  } finally {
+    globalThis.addEventListener = savedAddEventListener;
+    globalThis.document = savedDocument;
+  }
 });

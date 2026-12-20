@@ -138,10 +138,13 @@ const litIcon = document.querySelector('#lit .icon');
 const stateLabel = document.getElementById('state');
 const controlsRow = document.getElementById('controls');
 
+const choicePanel = document.getElementById('choice');
+
 const hud = createHud({
   subtitleEl: document.getElementById('subtitle'),
   stateLabel,
   controlsRow,
+  choicePanel,
   camera,
   freeHeight,
   getHer: () => her,
@@ -157,13 +160,17 @@ const historySheet = createHistory({
 });
 
 const choice = createChoice({
-  panel: document.getElementById('choice'),
+  panel: choicePanel,
   header: document.getElementById('choice-header'),
   context: document.getElementById('choice-context'),
   question: document.getElementById('choice-question'),
   options: document.getElementById('choice-options'),
   count: document.getElementById('choice-count'),
   onError: error => setStatusLine(`can't answer: ${reasonOf(error)}`),
+  onToggle: open => {
+    if (open) hud.placeChoice();
+    desktop.sync();
+  },
 });
 
 function setState(value) {
@@ -371,7 +378,7 @@ if (talkButton) {
     if (audio.listening) audio.stopMic();
   });
 }
-desktop.watch(document.querySelectorAll('#controls button, #keys textarea'));
+desktop.watch(document.querySelectorAll('#choice, #controls button, #keys textarea'));
 
 addEventListener('keydown', e => {
   if (e.key !== 'c' || e.repeat) return;
@@ -400,7 +407,10 @@ if (litButton) {
   });
 }
 
-addEventListener('wheel', e => { e.preventDefault(); her.framing.onWheel(e); her.view.notice(); }, { passive: false });
+addEventListener('wheel', e => {
+  if (e.target instanceof Element && e.target.closest('#choice, #history-log')) return;
+  e.preventDefault(); her.framing.onWheel(e); her.view.notice();
+}, { passive: false });
 const canvasEl = renderer.domElement;
 canvasEl.addEventListener('pointerdown', e => {
   if (desktop.takes(e)) return;

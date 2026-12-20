@@ -11,6 +11,7 @@ export function createHud({
   subtitleEl,
   stateLabel,
   controlsRow,
+  choicePanel,
   camera,
   freeHeight,
   getHer,
@@ -72,11 +73,25 @@ export function createHud({
     return placed.side;
   }
 
+  function placeChoice() {
+    if (!choicePanel || choicePanel.hidden || !document.documentElement.classList.contains('app')) return;
+    const shown = shownRect();
+    const width = Math.max(120, Math.round(shown.right - shown.left - CONTROLS_GAP * 2));
+    const maxHeight = Math.max(120, Math.round(shown.bottom - shown.top - CONTROLS_GAP * 2));
+    const bottom = Math.max(CONTROLS_GAP, Math.round(innerHeight - shown.bottom + CONTROLS_GAP));
+    choicePanel.style.left = `${Math.round(shown.left + CONTROLS_GAP)}px`;
+    choicePanel.style.right = 'auto';
+    choicePanel.style.width = `${width}px`;
+    choicePanel.style.bottom = `${bottom}px`;
+    choicePanel.style.maxHeight = `${maxHeight}px`;
+  }
+
   function placeControls(force) {
     if (!controlsRow || !document.documentElement.classList.contains('app')) return;
     const now = Date.now();
     if (!force && now - placedAt < PLACE_MS) return;
     placedAt = now;
+    placeChoice();
     const body = stance();
     if (!body) return;
     const shown = shownRect();
@@ -164,10 +179,12 @@ export function createHud({
   }
 
   addEventListener('resize', placeSubtitle);
+  addEventListener('resize', placeChoice);
   addEventListener('resize', () => placeControls(true));
 
   return {
     placeSubtitle,
+    placeChoice,
     placeControls,
     sayState,
     setStatus,

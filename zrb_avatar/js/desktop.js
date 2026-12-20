@@ -4,24 +4,55 @@
 // neither. A drag only says when it starts and ends: the app moves the window with the cursor itself, as
 // the page's own screen coordinates lag behind a window that is moving.
 export function createDesktop(renderer, app) {
-  if (!app?.hover) return { drawn() {}, takes: () => false, watch() {} };
+  if (!app?.hover) return { drawn() {}, takes: () => false, watch() {}, sync() {} };
   const canvas = renderer.domElement, gl = renderer.getContext(), pixel = new Uint8Array(4);
-  let probe = null, over = false, drag = false;
+  let probe = null, lastPoint = null, over = false, drag = false;
   // The window takes the mouse where she is, and a control is the second place it has to take it: a
-  // press on the talk button would otherwise be passed through to whatever is behind the window, and a
-  // button nobody can press is not a control. Both places are one answer, because the app asks one
-  // question -- and `over` stays hers alone, so a press on a control never becomes a drag of the window.
-  let overControl = false, told = false;
+  // press on the talk button or a choice option would otherwise be passed through to whatever is
+  // behind the window, and a button nobody can press is not a control. Both places are one answer,
+  // because the app asks one question -- and `over` stays hers alone, so a press on a control never
+  // becomes a drag of the window.
+  const watched = new Set(), hovered = new Set();
+  let told = false;
   const tell = () => {
-    const wants = over || overControl;
+    const wants = over || hovered.size > 0;
     if (wants === told) return;
     app.hover(told = wants);
+  };
+  const isVisible = element => {
+    if (element.isConnected === false || element.hidden) return false;
+    if (typeof element.getBoundingClientRect === 'function') {
+      const rect = element.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    }
+    return true;
+  };
+  const containsPoint = (element, [x, y]) => {
+    if (typeof element.getBoundingClientRect !== 'function') return false;
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0
+      && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+  };
+  const sync = () => {
+    if (lastPoint) {
+      for (const element of watched) {
+        if (isVisible(element) && containsPoint(element, lastPoint)) hovered.add(element);
+        else hovered.delete(element);
+      }
+    } else {
+      for (const element of hovered) {
+        if (!isVisible(element)) hovered.delete(element);
+      }
+    }
+    tell();
   };
   const hover = now => { if (now !== over) { over = now; tell(); } };
   const watch = elements => {
     for (const element of elements) {
-      element.addEventListener('pointerenter', () => { overControl = true; tell(); });
-      element.addEventListener('pointerleave', () => { overControl = false; tell(); });
+      if (watched.has(element)) continue;
+      watched.add(element);
+      element.addEventListener('pointerenter', () => { hovered.add(element); tell(); });
+      element.addEventListener('pointerleave', () => { hovered.delete(element); tell(); });
     }
   };
   // A press on her is the window's in the app: it moves her. js/main.js asks this before it hands the
@@ -29,10 +60,26 @@ export function createDesktop(renderer, app) {
   // drifted as the window caught up a frame late, and at the screen's edge she turned with the cursor.
   // It answers for the whole press, not only its first event, so the answer does not depend on which
   // listener happens to run first.
-  const takes = e => over && e.button === 0;
+  const takes = e => over && hovered.size === 0 && e.button === 0;
 
-  addEventListener('pointermove', e => { if (!drag) probe = [e.clientX, e.clientY]; });
-  document.addEventListener('pointerleave', () => { if (!drag) hover(false); });
+  addEventListener('pointermove', e => {
+    lastPoint = [e.clientX, e.clientY];
+    if (!drag) probe = lastPoint;
+    if (e.target) {
+      for (const element of watched) {
+        const hit = !element.hidden && (element === e.target || Boolean(element.contains?.(e.target)));
+        if (hit) hovered.add(element);
+        else hovered.delete(element);
+      }
+      tell();
+    }
+  });
+  document.addEventListener('pointerleave', () => {
+    lastPoint = null;
+    hovered.clear();
+    if (!drag) over = false;
+    tell();
+  });
   canvas.addEventListener('pointerdown', e => {
     if (!takes(e) || drag) return;
     drag = true;
@@ -46,6 +93,7 @@ export function createDesktop(renderer, app) {
   return {
     takes,
     watch,
+    sync,
     // After each render: is she under the cursor?
     drawn() {
       if (!probe) return;
