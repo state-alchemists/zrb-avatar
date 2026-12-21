@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 import importlib
 import os
 
@@ -249,6 +250,39 @@ def test_face_hooks_leave_a_tool_call_in_the_history(monkeypatch) -> None:
     assert lines(_Silent()) == [{"type": "message", "role": "tool", "text": "Something"}]
     # A sub-agent's calls are not the conversation's, the same as its state.
     assert lines(_Nested()) == []
+
+
+def test_face_hooks_tell_the_page_when_a_new_session_starts(monkeypatch) -> None:
+    class _Ran(_Context):
+        def __init__(self, command) -> None:
+            self.event_data = {"command": command, "args": "", "handled": True}
+
+    def sessions(context) -> list[dict]:
+        return [
+            m
+            for m in _every_paint(context, "POST_COMMAND", monkeypatch)
+            if m["type"] == "session"
+        ]
+
+    # zrb's own names for it, however they were typed.
+    assert sessions(_Ran("/clear")) == [{"type": "session", "reset": True}]
+    assert sessions(_Ran(" /NEW ")) == [{"type": "session", "reset": True}]
+    # Any other command leaves the sheet alone.
+    assert sessions(_Ran("/plan")) == []
+    assert sessions(_Ran("/load other")) == []
+    # A payload that names no command says nothing.
+    assert sessions(_Context()) == []
+    # A run another run started is not the conversation.
+    nested = _Ran("/clear")
+    nested.event_data["nested_run"] = True
+    assert sessions(nested) == []
+
+
+def test_clear_follows_the_names_zrb_is_configured_with(monkeypatch) -> None:
+    monkeypatch.setattr(face_client, "CFG", SimpleNamespace(LLM_UI_COMMAND_CLEAR=["/reset"]))
+    assert face_client._is_clear("/reset")
+    assert not face_client._is_clear("/clear")
+    assert not face_client._is_clear(None)
 
 
 def test_face_hooks_greeting_only_on_fresh_session(monkeypatch) -> None:

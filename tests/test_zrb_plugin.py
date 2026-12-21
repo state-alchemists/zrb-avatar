@@ -222,3 +222,26 @@ def test_all_zrb_imports_in_plugin_resolve() -> None:
                 node.module,
                 "no layout resolves",
             )
+
+
+def test_voice_is_reported_on_change_and_repeated_only_after_a_while(monkeypatch) -> None:
+    here = {"remote": False}
+    monkeypatch.setattr(sensing, "voice_is_here", lambda: here["remote"])
+    monkeypatch.setattr(sensing, "CFG", SimpleNamespace(LLM_ASSISTANT_NAME="Zaruba"))
+
+    first = sensing.voice_report(None, 0.0, 100.0)
+    assert first == {"type": "voice", "remote": False, "name": "Zaruba"}
+    told = (first["remote"], first["name"])
+
+    # Nothing changed: the server already has it.
+    assert sensing.voice_report(told, 100.0, 101.0) is None
+    assert sensing.voice_report(told, 100.0, 100.0 + sensing.VOICE_REPEAT_SECONDS - 0.1) is None
+    # Told again once it has been a while, for a server that restarted and forgot.
+    assert sensing.voice_report(told, 100.0, 100.0 + sensing.VOICE_REPEAT_SECONDS) == first
+    # A change goes at once.
+    here["remote"] = True
+    assert sensing.voice_report(told, 100.0, 101.0) == {
+        "type": "voice",
+        "remote": True,
+        "name": "Zaruba",
+    }

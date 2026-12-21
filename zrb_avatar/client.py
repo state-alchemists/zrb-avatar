@@ -219,6 +219,19 @@ def _resumes_conversation(context) -> bool:
     return bool(isinstance(data, dict) and data.get("history"))
 
 
+# What `/clear` is called when zrb's own setting cannot be read: its defaults.
+DEFAULT_CLEAR_COMMANDS = ("/clear", "/new")
+
+
+def _is_clear(command) -> bool:
+    """Whether *command*, as the user typed it, is one of zrb's names for starting a new session."""
+    if not isinstance(command, str):
+        return False
+    configured = getattr(CFG, "LLM_UI_COMMAND_CLEAR", None)
+    names = configured if isinstance(configured, (list, tuple)) and configured else DEFAULT_CLEAR_COMMANDS
+    return command.strip().lower() in {str(name).strip().lower() for name in names}
+
+
 def _digest(tool_input) -> str:
     """What a tool call was for, or what it was aimed at, on one line; "" when it said neither."""
     if not isinstance(tool_input, dict):
@@ -363,3 +376,17 @@ def face_hooks(hooks) -> None:
         return await add_turn("tool", f"{name} · {said}" if said else name)
 
     hooks.add_hook(unless_nested(tool_call), events=[HookEvent.PRE_TOOL_USE])
+
+    # `/clear` starts a new zrb session, and the sheet is the old one's conversation: left alone it
+    # reads as if the new session had begun mid-thought, and a phone that typed the command would
+    # see nothing happen. zrb fires PostCommand for a command it ran, from the keyboard or from the
+    # page's own text box; the page empties when that command was a clear.
+    async def session_command(context):
+        data = getattr(context, "event_data", None)
+        if isinstance(data, dict) and _is_clear(data.get("command")):
+            await asyncio.to_thread(send, {"type": "session", "reset": True})
+        return HookResult()
+
+    post_command = getattr(HookEvent, "POST_COMMAND", None)
+    if post_command is not None:  # a zrb without command hooks has no `/clear` either
+        hooks.add_hook(unless_nested(session_command), events=[post_command])

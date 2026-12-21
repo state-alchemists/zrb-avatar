@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ast
 import json
+
+import pytest
 import queue
 import subprocess
 import sys
@@ -177,6 +179,39 @@ def test_held_pose_and_posed_receipt_storage(live_server) -> None:
     assert json.loads(live_server.get(f"/posed?nonce=n{server.POSED_KEPT + 1}")[1]) == {
         "seconds": server.POSED_KEPT + 1
     }
+
+
+def test_a_new_session_empties_the_transcript_for_open_and_later_pages(live_server) -> None:
+    conn, stream = live_server.open_events()
+    try:
+        assert live_server.post("/event", '{"type":"message","role":"user","text":"hello"}')[0] == 204
+        assert next_event(stream)["type"] == "message"
+        assert state.transcript
+
+        assert live_server.post("/event", '{"type":"session","reset":true}')[0] == 204
+        # An open page is told with the event a connecting page gets, now empty.
+        assert next_event(stream) == {"type": "history", "messages": []}
+        assert state.transcript == []
+    finally:
+        conn.close()
+
+    # A page that connects afterwards is not handed the old conversation.
+    assert live_server.post("/event", '{"type":"message","role":"user","text":"fresh"}')[0] == 204
+    late_conn, late_stream = live_server.open_events()
+    try:
+        assert next_event(late_stream) == {
+            "type": "history",
+            "messages": [{"type": "message", "role": "user", "text": "fresh"}],
+        }
+    finally:
+        late_conn.close()
+
+
+@pytest.mark.parametrize("body", ['{"type":"session"}', '{"type":"session","reset":false}', '{"type":"session","reset":"yes"}'])
+def test_a_session_event_must_say_it_reset(live_server, body) -> None:
+    assert live_server.post("/event", '{"type":"message","role":"user","text":"keep"}')[0] == 204
+    assert live_server.post("/event", body)[0] == 400
+    assert [turn["text"] for turn in state.transcript] == ["keep"]
 
 
 def test_transcript_draft_replacement_replay_and_cap(live_server) -> None:
