@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import ast
 import json
-
-import pytest
 import queue
 import subprocess
 import sys
 import time
 from types import SimpleNamespace
+
+import pytest
 
 from tests.conftest import next_event
 from zrb_avatar import music, server
