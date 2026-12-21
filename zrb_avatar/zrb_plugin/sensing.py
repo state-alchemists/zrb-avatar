@@ -250,6 +250,24 @@ async def sense_watch():
         polling.cancel()
 
 
+# How long a voice report that has not changed is still repeated. Every report is the same two
+# fields, so saying them once a second asked the server for nothing: it keeps what it was told.
+# The repeat is for the server that restarted and forgot, which learns it again within this.
+VOICE_REPEAT_SECONDS = 15.0
+
+
+def voice_report(told: tuple | None, told_at: float, now: float) -> dict | None:
+    """The voice event to send now, or None when the server already has it.
+
+    *told* is the `(remote, name)` last sent and *told_at* when. A change goes at once; an unchanged
+    report waits `VOICE_REPEAT_SECONDS` before it is sent again.
+    """
+    current = (voice_is_here(), str(CFG.LLM_ASSISTANT_NAME or ""))
+    if told == current and now - told_at < VOICE_REPEAT_SECONDS:
+        return None
+    return {"type": "voice", "remote": current[0], "name": current[1]}
+
+
 async def sense_poll(turns: asyncio.Queue) -> None:
     """Poll view, model, music, remote-voice state, and optional presence into `_face`."""
     watcher = LastInput(PRESENCE_INTERVAL_SECONDS) if PRESENCE == "idle" else None
@@ -272,17 +290,15 @@ async def _sense_loop(turns: asyncio.Queue, watcher: LastInput | None) -> None:
         else None
     )
     next_model = next_presence = time.monotonic()
+    told_voice: tuple | None = None
+    told_voice_at = 0.0
     while True:
         await asyncio.sleep(1)
         now = time.monotonic()
-        await asyncio.to_thread(
-            client.send,
-            {
-                "type": "voice",
-                "remote": voice_is_here(),
-                "name": str(CFG.LLM_ASSISTANT_NAME or ""),
-            },
-        )
+        report = voice_report(told_voice, told_voice_at, now)
+        if report is not None:
+            await asyncio.to_thread(client.send, report)
+            told_voice, told_voice_at = (report["remote"], report["name"]), now
         view = await asyncio.to_thread(client.ask, "view")
         framing = _framing(view)
         if isinstance(view, dict) and framing and framing != _framing(_face["view"]):

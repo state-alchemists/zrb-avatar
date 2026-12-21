@@ -654,6 +654,14 @@ reads as a broken page:
   message, sent with Enter, and it becomes a turn as typing into the terminal does. A phone has a
   keyboard of its own, so this is how a hand with no terminal in reach talks to her; the line is cut
   to 4000 characters, and a newline inside it is joined rather than made into a second message.
+  A line that is exactly `/clear` (or `/new`), `/plan` or `/compress` is not a message to the model:
+  zrb runs it as that command, so a phone can start a new session or compress the conversation
+  without a terminal. Any other command typed there — `/exec`, `/yolo`, `/load` — reaches the model
+  as words, since a remote line may not run a shell command or loosen an approval. When the command
+  was `/clear` the conversation sheet empties too: zrb's `PostCommand` hook posts
+  `{"type": "session", "reset": true}`, the server drops its stored transcript and tells every open
+  page with an empty `history` event. This needs a zrb that has `/clear`; an older one has nothing to
+  clear and the sheet is left as it was.
 
 A phone that dims its screen suspends the page's audio graphs rather than switching them off, so the
 page asks both to run again when it is visible, and opens the microphone again if the device took the

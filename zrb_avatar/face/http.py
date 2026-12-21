@@ -328,6 +328,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_no_content()
             if kind == "message":
                 return self._handle_message_event(event)
+            if kind == "session":
+                return self._handle_session_event(event)
         message = json.dumps(event)
         with state.lock:
             if isinstance(event, dict) and event.get("type") == "pose":
@@ -351,6 +353,21 @@ class Handler(BaseHTTPRequestHandler):
             fn(*args)
         except ValueError as e:
             return self.send_error(400, str(e))
+        return self._send_no_content()
+
+    def _handle_session_event(self, event: dict):
+        """zrb started a new session: the sheet shows a conversation that is over, so it empties.
+
+        The stored transcript goes with it, since a page that connects later is handed that list
+        and would otherwise open on the old conversation. The pages that are open get the same
+        `history` event a connecting page does, now empty, rather than an event of their own: what a
+        page does with a whole list it already knows how to do.
+        """
+        if event.get("reset") is not True:
+            return self.send_error(400, "a session event says what it did")
+        with state.lock:
+            state.transcript.clear()
+            bus.send_all(json.dumps({"type": "history", "messages": []}))
         return self._send_no_content()
 
     def _handle_message_event(self, event: dict):
