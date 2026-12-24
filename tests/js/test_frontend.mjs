@@ -372,6 +372,8 @@ test('listen_mode: no dictation is voice off; an older zrb keeps the plain switc
   assert.equal(talkAction({ ...zrbReads, mode: '' }, quietMic), 'start');
   // Push-to-talk with no command to send falls back to the plain switch too.
   assert.equal(talkAction({ ...zrbReads, mode: PUSH_TO_TALK, talk: '' }, quietMic), 'start');
+});
+
 test('speech_hold keeps her speaking through a gap between mouth chunks', () => {
   const speech = createSpeechHold(0.6);
   assert.equal(speech.isSpeaking(0, false), false);
