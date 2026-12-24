@@ -24,6 +24,7 @@ import {
   HANDS_FREE, LISTEN_OFF, TALK_START_SECONDS, TALK_STOP_SECONDS, describeTalkButton,
   shouldListenOnItsOwn, talkAction,
 } from './listen_mode.js';
+import { createSpeechHold } from './speech_hold.js';
 
 // state -> glow colour
 const LOOK = { idle: '#33ccff88', thinking: '#a6f', tool: '#3f9', attention: '#f46', permission: '#f22', speaking: '#6ef' };
@@ -113,6 +114,10 @@ function withParams() { return `?${params}`.replace(/=(?=&|$)/g, ''); }
 
 // Persistent session state across model swaps.
 let state = 'idle', music = false, shy = false;
+// What zrb last said she is doing. While she speaks, `state` is 'speaking' whatever zrb says, so the
+// speaking clips play through the reply; when she stops, she goes back to this.
+let reported = 'idle';
+const speech = createSpeechHold();
 let autonomy = { dance: false, blush: true, emotion: true, greeting: true };
 let her = null;
 const viewRun = Math.random().toString(36).slice(2);
@@ -532,8 +537,12 @@ function coverWith(pool) {
 function onEvent({ data }) {
   const msg = JSON.parse(data);
   if (msg.type === 'state') {
-    if (msg.value === 'thinking' && state !== 'tool') her.expression.hush();
-    setState(msg.value);
+    if (msg.value === 'thinking' && state !== 'tool') {
+      her.expression.hush();
+      speech.end();
+    }
+    reported = LOOK[msg.value] ? msg.value : 'idle';
+    if (state !== 'speaking') setState(reported);
     if (msg.value === 'idle') hud.setStatus('');
   } else if (msg.type === 'mouth') {
     her.expression.speak(msg.values, msg.step);
@@ -646,8 +655,9 @@ renderer.setAnimationLoop(() => {
   if (dt < 0.9 / fps) return;
   const step = Math.min(dt, MAX_STEP);
   dt = 0;
-  if (expression.speaking && state === 'idle') setState('speaking');
-  if (!expression.speaking && state === 'speaking') setState('idle');
+  const isSpeaking = speech.isSpeaking(clock.elapsedTime, expression.speaking);
+  if (isSpeaking && state !== 'speaking') setState('speaking');
+  if (!isSpeaking && state === 'speaking') setState(reported);
   if (!expression.speaking) hud.speechEnded();
   motion.tick();
   const aliveIntensity = motion.held ? 1
