@@ -21,8 +21,8 @@ import { loadCovers, loadVRM } from './loader.js';
 import { createChoice } from './choice.js';
 import { createHud } from './hud.js';
 import {
-  HANDS_FREE, TALK_START_SECONDS, TALK_STOP_SECONDS, describeTalkButton, shouldListenOnItsOwn,
-  talkAction,
+  HANDS_FREE, LISTEN_OFF, TALK_START_SECONDS, TALK_STOP_SECONDS, describeTalkButton,
+  shouldListenOnItsOwn, talkAction,
 } from './listen_mode.js';
 
 // state -> glow colour
@@ -599,10 +599,16 @@ function onEvent({ data }) {
     } else if (reach.listening && !wasListening && ownsRecording && !audio.listening) {
       stopOwnRecording(); // a tap given up on started late, with no microphone feeding it
     }
-    if (!reach.listening) {
+    // Dictation switched off can be said before zrb's reader has closed: nothing may be sent then.
+    const isOff = reach.mode === LISTEN_OFF;
+    if (!reach.listening || isOff) {
       ownsRecording = false; // zrb's recording ended; there is nothing of ours left to stop
       clearTimeout(stopCheck);
       stopCheck = null;
+    }
+    if (isOff) {
+      endTalkPending();
+      if (audio.listening || ownAudio.starting) audio.stopMic();
     }
     if (!reach.remote && audio.hearing) audio.stopEars();
     if (!reach.listening && !talkPending && (audio.listening || ownAudio.starting)) audio.stopMic();
