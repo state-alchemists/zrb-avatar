@@ -118,9 +118,9 @@ def get_remote_voice_url() -> str | None:
 
 
 def get_listen_mode() -> str:
-    """How zrb listens to the page: ``hands_free``, ``ptt`` or ``off``; ``""`` on a zrb too old to say.
+    """How zrb listens to the page: ``hands_free``, ``on_demand`` or ``off``; ``""`` on a zrb too old to say.
 
-    The page reads it to listen on its own (hands-free) or to offer a tap to talk (push-to-talk).
+    The page reads it to listen on its own (hands-free) or to offer a tap to talk (on demand).
     ``""`` keeps the page as it was before zrb could say: its button follows whether zrb is reading
     the microphone, and nothing more.
     """
@@ -135,7 +135,7 @@ def get_listen_mode() -> str:
 
 
 def get_talk_command() -> str:
-    """The command that starts and stops a push-to-talk recording (``/voice`` unless renamed)."""
+    """The command that starts and stops an on-demand recording (``/voice`` unless renamed)."""
     commands = getattr(CFG, "LLM_DICTATION_COMMANDS", None)
     if isinstance(commands, (list, tuple)) and commands:
         return str(commands[0])

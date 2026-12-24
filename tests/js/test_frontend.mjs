@@ -9,7 +9,7 @@ import { renderInlineMarkdown, renderMarkdown, toolLine } from '../../zrb_avatar
 import { createChoice } from '../../zrb_avatar/js/choice.js';
 import { createDesktop } from '../../zrb_avatar/js/desktop.js';
 import {
-  HANDS_FREE, LISTEN_OFF, PUSH_TO_TALK, describeTalkButton, shouldListenOnItsOwn, talkAction,
+  HANDS_FREE, LISTEN_OFF, ON_DEMAND, describeTalkButton, shouldListenOnItsOwn, talkAction,
 } from '../../zrb_avatar/js/listen_mode.js';
 import { createSpeechHold } from '../../zrb_avatar/js/speech_hold.js';
 
@@ -344,16 +344,16 @@ test('listen_mode: hands-free asks for the one tap a browser wants', () => {
   assert.equal(talkAction(reach, own), 'start');
 });
 
-test('listen_mode: push-to-talk offers a tap even before zrb reads, and a tap sends the command', () => {
-  const reach = { ...zrbReads, listening: false, mode: PUSH_TO_TALK, talk: '/voice' };
+test('listen_mode: on-demand offers a tap even before zrb reads, and a tap sends the command', () => {
+  const reach = { ...zrbReads, listening: false, mode: ON_DEMAND, talk: '/voice' };
   assert.equal(shouldListenOnItsOwn(reach, quietMic), false);
   assert.deepEqual(describeTalkButton(reach, quietMic), { disabled: false, label: 'tap to talk' });
   assert.equal(talkAction(reach, quietMic), 'talk');
   assert.equal(talkAction(reach, { ...quietMic, mic: true }), 'stop');
 });
 
-test('listen_mode: push-to-talk joins a recording already running instead of toggling it off', () => {
-  const reach = { ...zrbReads, listening: true, mode: PUSH_TO_TALK, talk: '/voice' };
+test('listen_mode: on-demand joins a recording already running instead of commanding it', () => {
+  const reach = { ...zrbReads, listening: true, mode: ON_DEMAND, talk: '/voice' };
   assert.equal(talkAction(reach, quietMic), 'start');
 });
 
@@ -370,8 +370,8 @@ test('listen_mode: no dictation is voice off; an older zrb keeps the plain switc
   const older = { ...zrbReads, listening: false, mode: '' };
   assert.deepEqual(describeTalkButton(older, quietMic), { disabled: true, label: "Tara isn't listening" });
   assert.equal(talkAction({ ...zrbReads, mode: '' }, quietMic), 'start');
-  // Push-to-talk with no command to send falls back to the plain switch too.
-  assert.equal(talkAction({ ...zrbReads, mode: PUSH_TO_TALK, talk: '' }, quietMic), 'start');
+  // On-demand with no command to send falls back to the plain switch too.
+  assert.equal(talkAction({ ...zrbReads, mode: ON_DEMAND, talk: '' }, quietMic), 'start');
 });
 
 test('speech_hold keeps her speaking through a gap between mouth chunks', () => {

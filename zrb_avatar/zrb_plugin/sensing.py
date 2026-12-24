@@ -264,7 +264,7 @@ def voice_report(told: tuple | None, told_at: float, now: float) -> dict | None:
     *told* is the `(remote, name, mode, talk)` last sent and *told_at* when. A change goes at once;
     an unchanged report waits `VOICE_REPEAT_SECONDS` before it is sent again. `mode` is how zrb
     listens (`get_listen_mode`), so switching hands-free on moves the page's button within a second,
-    and `talk` is the command a tap sends to start a push-to-talk recording.
+    and `talk` is the command a tap sends to start an on-demand recording.
     """
     current = (
         voice_is_here(),

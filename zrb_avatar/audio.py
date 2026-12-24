@@ -200,7 +200,7 @@ def is_microphone_being_read() -> bool:
     """Whether anything is reading the page's microphone, so a press on it would be heard.
 
     This is the whole of "zrb is listening", and it says nothing about how zrb came to be listening:
-    a session in hands-free holds the route open for as long as it is on, and zrb's own push-to-talk
+    a session in hands-free holds the route open for as long as it is on, and zrb's own on-demand recording
     holds it between its two presses. Either way a page's words reach it.
     """
     with _channels_lock:

@@ -195,19 +195,17 @@ let reach = { remote: false, listening: false, name: '', mode: '', talk: '' };
 let ownAudio = {
   mic: false, starting: false, needsTap: false, ears: false, elsewhere: false, blocked: false, error: '',
 };
-// A push-to-talk tap whose recording zrb has not started reading yet. Until it does, "zrb is not
-// reading" is the tap on its way, not a recording that ended, so it does not close the microphone.
-// Only sent while zrb was not reading (`talkAction`), so the next `listening` it reports is this
-// tap's recording starting; a refused command never reports one, and the timeout closes the mic.
+// The tap whose recording this page asked zrb for: its id, sent with the recording command's `start`
+// and `stop`, and whether zrb has started reading for it. `null` while the microphone feeds a
+// recording the page only joined, or none. Its `stop` is safe at any moment: one that reaches zrb
+// before the `start` makes that start do nothing, so the two may arrive in either order.
+let ownTap = null;
+let tapCount = 0;
+// A tap whose recording zrb has not started reading yet. Until it does, "zrb is not reading" is the
+// tap on its way, not a recording that ended, so it does not close the microphone. A start zrb
+// refused never reports `listening`, and the timeout closes the microphone.
 let talkPending = null;
-// A recording this page's tap asked zrb for: set once zrb starts reading for it, or when the tap gave
-// up waiting (zrb may still start late). While it stands, closing the microphone checks, after
-// `TALK_STOP_SECONDS`, that zrb stopped too, and sends the command again if it did not.
-let ownsRecording = false;
 let stopCheck = null;
-// Whether the tap's start command has been answered. The command toggles, so a second one may only
-// follow the first: one sent while the first is still on its way can overtake it.
-let isTalkSent = false;
 const audio = createAudio({
   page: pageId,
   onState: now => {
@@ -229,11 +227,11 @@ function endTalkPending() {
   talkPending = null;
 }
 
-// `keepalive` lets the command outlive the page, for the one sent as it goes away.
-function sendTalkCommand({ keepalive = false } = {}) {
+// `keepalive` lets the command outlive the page, for the stop sent as it goes away.
+function sendTalkCommand(action, tap, { keepalive = false } = {}) {
   return fetch('/text', {
     method: 'POST',
-    body: reach.talk,
+    body: `${reach.talk} ${action} ${tap}`,
     headers: { 'Content-Type': 'text/plain; charset=utf-8' },
     keepalive,
   }).then(response => {
@@ -241,41 +239,48 @@ function sendTalkCommand({ keepalive = false } = {}) {
   });
 }
 
-// The page stopped sending a recording it asked for: make sure zrb's recording ends too. A tap
-// still waiting for zrb counts as asked for, since zrb may yet start it.
+// Send the stop of the tap this page asked a recording for, if there is one.
+function endOwnTap({ keepalive = false } = {}) {
+  clearTimeout(stopCheck);
+  stopCheck = null;
+  const tap = ownTap;
+  ownTap = null;
+  if (tap && reach.talk) sendTalkCommand('stop', tap.id, { keepalive }).catch(() => {});
+}
+
+// The page stopped sending a recording. The closing silence ends zrb's recording at its pause; if
+// the tap's recording still stands `TALK_STOP_SECONDS` later — nothing was said, a longer
+// `LLM_DICTATION_SILENCE`, or a start that has not landed yet — its stop ends it.
 function stopOwnRecording() {
-  if (talkPending) {
-    endTalkPending();
-    ownsRecording = true;
-  }
+  endTalkPending();
   audio.stopMic();
-  if (!ownsRecording) return;
+  if (!ownTap) return;
   clearTimeout(stopCheck);
   stopCheck = setTimeout(() => {
     stopCheck = null;
-    if (!ownsRecording || !reach.listening || ownAudio.mic || ownAudio.starting) return;
-    ownsRecording = false;
-    sendTalkCommand().catch(() => {});
+    if (!ownAudio.mic && !ownAudio.starting) endOwnTap();
   }, TALK_STOP_SECONDS * 1000);
 }
 
-// Push-to-talk: zrb's recording command and the microphone, in one press. The audio sent before zrb
+// On demand: zrb's recording command and the microphone, in one press. The audio sent before zrb
 // starts reading waits on the server for it, so the first word is not lost to the hand-over.
 async function talk() {
+  clearTimeout(stopCheck);
+  stopCheck = null;
+  const tap = { id: `${pageId}-${++tapCount}`, isStarted: false };
+  ownTap = tap;
   audio.startMic();
   endTalkPending();
   talkPending = setTimeout(() => {
     talkPending = null;
-    // The command may still start a recording late; one that does is this tap's, and is ended.
-    ownsRecording = true;
     stopOwnRecording();
     setStatusLine(`${reach.name || 'zrb'} didn't start listening`, true);
   }, TALK_START_SECONDS * 1000);
-  isTalkSent = false;
   try {
-    await sendTalkCommand();
-    isTalkSent = true;
+    await sendTalkCommand('start', tap.id);
   } catch (e) {
+    if (ownTap !== tap) return;
+    ownTap = null;
     endTalkPending();
     audio.stopMic();
     setStatusLine(`can't start talking: ${e.message || e}`, true);
@@ -459,19 +464,13 @@ addEventListener('keydown', e => {
   audio.startEars();
   audio.startMic();
 });
-// A page going away cannot wait `TALK_STOP_SECONDS` to check on a recording it asked for, so it ends
-// it now, by command and without the closing silence: with no pause on its way, nothing else can
-// end the recording in the same moment and turn the toggle into a new one. zrb keeps what it heard.
+// A page going away cannot wait `TALK_STOP_SECONDS` to check on a recording it asked for, so it
+// sends the tap's stop now, without the closing silence. zrb keeps what it heard.
 addEventListener('pagehide', () => {
-  // A start still on its way gets no stop behind it: the two could arrive in either order. The
-  // window for that is the one request's round trip.
-  const owned = ownsRecording || (!!talkPending && isTalkSent);
   endTalkPending();
-  clearTimeout(stopCheck);
-  ownsRecording = false;
-  if (owned && reach.talk) {
+  if (ownTap) {
     audio.stopMic({ closing: false });
-    sendTalkCommand({ keepalive: true }).catch(() => {});
+    endOwnTap({ keepalive: true });
   }
   audio.stop();
 });
@@ -630,16 +629,14 @@ function onEvent({ data }) {
       mode: typeof msg.mode === 'string' ? msg.mode : '',
       talk: typeof msg.talk === 'string' ? msg.talk : '',
     };
-    if (reach.listening && !wasListening && talkPending) {
+    if (reach.listening && !wasListening && ownTap) {
       endTalkPending(); // the tap's recording started
-      ownsRecording = true;
-    } else if (reach.listening && !wasListening && ownsRecording && !audio.listening) {
-      stopOwnRecording(); // a tap given up on started late, with no microphone feeding it
+      ownTap.isStarted = true;
     }
     // Dictation switched off can be said before zrb's reader has closed: nothing may be sent then.
     const isOff = reach.mode === LISTEN_OFF;
-    if (!reach.listening || isOff) {
-      ownsRecording = false; // zrb's recording ended; there is nothing of ours left to stop
+    if ((!reach.listening && ownTap?.isStarted) || isOff) {
+      ownTap = null; // zrb's recording ended; there is nothing of ours left to stop
       clearTimeout(stopCheck);
       stopCheck = null;
     }

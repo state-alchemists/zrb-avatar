@@ -483,7 +483,7 @@ do not commit or share them.
 | Key | What it does |
 | --- | --- |
 | `m` | Microphone and speaker at once: zrb hears this device, and her voice comes out of it. Again turns both off. |
-| *talk* | The talk button, and what it does follows how zrb listens. Hands-free (`/handsfree`): the page listens on its own whenever zrb reads the microphone, and the button only reads `listening…` — except after a reload in a browser that wants one tap before it starts a microphone, when it reads `tap to start listening` for that tap. Push-to-talk (dictation on, hands-free off): a tap sends zrb its recording command (`/voice`, or the first of `ZRB_LLM_DICTATION_COMMANDS`) and opens the microphone in the same press; the next tap, or a pause, ends the recording (a recording already running is joined rather than commanded, and if zrb is still reading 2.5 s after the page stopped — nothing was said, or `ZRB_LLM_DICTATION_SILENCE` is longer than the closing silence — the page sends the command once more to end it). No dictation in zrb: `voice off`. Her speaker is not touched by it. On a page it lies along the foot with the others, in the window they are stacked beside her feet. |
+| *talk* | The talk button, and what it does follows how zrb listens. Hands-free (`/handsfree`): the page listens on its own whenever zrb reads the microphone, and the button only reads `listening…` — except after a reload in a browser that wants one tap before it starts a microphone, when it reads `tap to start listening` for that tap. On demand (dictation on, hands-free off): a tap sends zrb its recording command (`/voice`, or the first of `ZRB_LLM_DICTATION_COMMANDS`) as `/voice start <tap>` and opens the microphone in the same press; the next tap, or a pause, ends the recording (a recording already running is joined rather than commanded, and if the tap's recording still stands 2.5 s after the page stopped — nothing was said, or `ZRB_LLM_DICTATION_SILENCE` is longer than the closing silence — the page sends `/voice stop <tap>`; a page closed mid-tap sends that stop as it goes, and a stop that reaches zrb before its start makes the start do nothing). No dictation in zrb: `voice off`. Her speaker is not touched by it. On a page it lies along the foot with the others, in the window they are stacked beside her feet. |
 | *speaker* | The button beside it: her voice on or off on this page. Her voice is one page's at a time, so a press here takes her from the page that had her, whose row reads `speaker elsewhere`. The press is the gesture a browser wants before any sound at all, and it stays on until you turn it off. It is not remembered: a window that reloads, or one opened tomorrow, comes back silent until somebody presses — a remembered switch would claim her out of a hand that never pressed — and a page in a browser that will not run sound without a press reads `tap for speaker` until the next tap. |
 | `c` | Allow this page's camera, so zrb can ask for a photo by name (`/photo phone-back`, `zrb-avatar frame`). The hint then reads how many cameras it found: the press is a grant, not a stream. It is also the camera button, on the page and in the window, and a second press there takes the names back. A camera the browser still grants is offered again after a reload; one a hand took back stays taken back, per device — the phone and the laptop each keep their own. |
 | `c` | Allow this page's camera, so zrb can ask for a photo by name (`/photo phone-back`, `zrb-avatar frame`). The hint then reads how many cameras it found: the press is a grant, not a stream. It is also the camera button, on the page and in the window, and a second press there takes the names back. A camera the browser still grants is offered again after a reload; one taken back stays taken back. |
@@ -739,8 +739,8 @@ thing.
 | half | who knows it | when it changes |
 | --- | --- | --- |
 | `remote` | zrb, alone: its `ZRB_LLM_VOICE_REMOTE_URL` set and naming this server | `zrb_init.py` asks again every second, so `/set LLM_VOICE_REMOTE_URL http://127.0.0.1:7777` moves the page's voice onto it, and clearing it moves the voice away, without a restart |
-| `listening` | this server: a reader is attached to `/audio/in` | the moment zrb's dictation opens the route or the route ends — hands-free holds it open, zrb's own push-to-talk holds it between its two presses, and with neither nothing reads it |
-| `mode`, `talk` | zrb: how its dictation listens (`hands_free`, `ptt` or `off`, from zrb's `get_dictation_mode`) and its recording command | `zrb_init.py` asks every second, so `/handsfree` moves the page within one; a zrb too old to say sends `""`, and the talk button stays the plain switch it was |
+| `listening` | this server: a reader is attached to `/audio/in` | the moment zrb's dictation opens the route or the route ends — hands-free holds it open, zrb's own on-demand recording holds it between its two presses, and with neither nothing reads it |
+| `mode`, `talk` | zrb: how its dictation listens (`hands_free`, `on_demand` or `off`, from zrb's `get_dictation_mode`) and its recording command | `zrb_init.py` asks every second, so `/handsfree` moves the page within one; a zrb too old to say sends `""`, and the talk button stays the plain switch it was |
 
 The talk button follows `mode` (see *talk* above; with no `mode` it offers a press only while
 `listening`), and the speaker and camera buttons only while
@@ -749,7 +749,7 @@ server its voice names. The screen's switch asks zrb for nothing, so it is never
 button keeps its place in the row and says why in its own label
 ("zrb can't hear you", "zrb isn't listening") rather than disappearing. Two consequences worth
 knowing: the page cannot switch hands-free on by itself — that is `/handsfree` in the chat — though
-in push-to-talk its tap sends the recording command through the page's text box; and a reader that has just gone is noticed at the next silence frame, so `listening`
+on demand its tap sends the recording command through the page's text box; and a reader that has just gone is noticed at the next silence frame, so `listening`
 can be up to fifteen seconds late turning off.
 
 Whose her voice is reaches every open page too: `{"type": "speaker", "page": "<id>"}`, sent when it
@@ -963,7 +963,7 @@ to zrb and the window connects to it.
 | `zrb_avatar/face.html` | The page: its style and the three.js / three-vrm imports; the code is in `js/`. |
 | `zrb_avatar/js/main.js` | Wires the frontend together: WebGL bootstrap, model hot-swapping, input listeners, SSE dispatch, and the adaptive-FPS render loop, delegating to focused UI/utility modules (`wake.js`, `loader.js`, `choice.js`, `hud.js`, `history.js`, `typed.js`, `desktop.js`, `camera.js`, `audio.js`, `audio_worklets.js`). |
 | `zrb_avatar/js/clips.js` | Loads the `.vrma` animations as clips for the model. |
-| `zrb_avatar/js/listen_mode.js` | What the talk button says and does in hands-free, push-to-talk, or with no dictation. |
+| `zrb_avatar/js/listen_mode.js` | What the talk button says and does in hands-free, on demand, or with no dictation. |
 | `zrb_avatar/js/speech_hold.js` | Whether she is still speaking, held through the short gaps between mouth chunks. |
 | `zrb_avatar/js/motion.js` | Which clip plays: the state's pool looping, actions once on top, a cover held at its last frame. |
 | `zrb_avatar/js/alive.js` | The breathing and slow posture drift under every clip and pose, so a held body is alive. |
