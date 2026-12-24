@@ -5,7 +5,9 @@
 //   a switch then; it only asks for the one tap a browser wants before it lets a page start a
 //   microphone it did not start in a press (`needsTap`), or retries one that was refused.
 // * `ptt` — a tap sends zrb its recording command (`talk`) and opens the microphone in the same
-//   press; a second tap closes it, and the silence that ends the request ends zrb's recording.
+//   press; a second tap closes it, and the silence that ends the request ends zrb's recording. A
+//   recording already running (started from the terminal, or another page) is joined rather than
+//   commanded: the command toggles, so sending it again would end that recording instead.
 // * `off` — zrb has no dictation, so there is nothing to talk to.
 // * `''` — a zrb too old to say: the button is the switch it always was, live while zrb reads.
 
@@ -26,7 +28,7 @@ export function describeTalkButton(reach, own) {
   if (mode === HANDS_FREE) {
     if (own.mic) return { disabled: true, label: 'listening…' };
     if (own.starting) return { disabled: true, label: 'starting…' };
-    if (micError) return { disabled: false, label: 'refused' };
+    if (micError) return { disabled: false, label: 'refused · tap to retry' };
     if (own.needsTap) return { disabled: false, label: 'tap to start listening' };
     if (!reach.listening) return { disabled: true, label: `${who} isn't listening` };
     return { disabled: true, label: 'starting…' };
@@ -56,11 +58,14 @@ export function shouldListenOnItsOwn(reach, own) {
 }
 
 // What a tap on the button does: 'start' (open the microphone), 'talk' (send `reach.talk` and open
-// it), 'stop' (close it) or 'none'.
+// it), 'stop' (close it) or 'none'. A refused microphone is 'start' again: the tap is the retry.
 export function talkAction(reach, own) {
   const mode = effectiveMode(reach);
   if (mode === HANDS_FREE) return own.mic || own.starting ? 'none' : 'start';
-  if (mode === PUSH_TO_TALK) return own.mic || own.starting ? 'stop' : 'talk';
+  if (mode === PUSH_TO_TALK) {
+    if (own.mic || own.starting) return 'stop';
+    return reach.listening ? 'start' : 'talk';
+  }
   if (mode === LISTEN_OFF) return 'none';
   return own.mic || own.starting ? 'stop' : 'start';
 }

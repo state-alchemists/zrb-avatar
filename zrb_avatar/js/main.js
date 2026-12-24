@@ -191,6 +191,8 @@ let ownAudio = {
 };
 // A push-to-talk tap whose recording zrb has not started reading yet. Until it does, "zrb is not
 // reading" is the tap on its way, not a recording that ended, so it does not close the microphone.
+// Only sent while zrb was not reading (`talkAction`), so the next `listening` it reports is this
+// tap's recording starting; a refused command never reports one, and the timeout closes the mic.
 let talkPending = null;
 const audio = createAudio({
   page: pageId,
@@ -220,7 +222,6 @@ async function talk() {
   endTalkPending();
   talkPending = setTimeout(() => {
     talkPending = null;
-    if (reach.listening) return;
     audio.stopMic();
     setStatusLine(`${reach.name || 'zrb'} didn't start listening`, true);
   }, TALK_START_SECONDS * 1000);
@@ -558,6 +559,7 @@ function onEvent({ data }) {
   } else if (msg.type === 'speaker') {
     audio.speakerIs(typeof msg.page === 'string' ? msg.page : '');
   } else if (msg.type === 'voice') {
+    const wasListening = reach.listening;
     reach = {
       remote: !!msg.remote,
       listening: !!msg.listening,
@@ -565,7 +567,7 @@ function onEvent({ data }) {
       mode: typeof msg.mode === 'string' ? msg.mode : '',
       talk: typeof msg.talk === 'string' ? msg.talk : '',
     };
-    if (reach.listening) endTalkPending();
+    if (reach.listening && !wasListening) endTalkPending(); // the tap's recording started
     if (!reach.remote && audio.hearing) audio.stopEars();
     if (!reach.listening && !talkPending && (audio.listening || ownAudio.starting)) audio.stopMic();
     if (!reach.remote && pageCamera.names.length) pageCamera.release();

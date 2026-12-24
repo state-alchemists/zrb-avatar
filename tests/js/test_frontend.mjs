@@ -351,6 +351,19 @@ test('listen_mode: push-to-talk offers a tap even before zrb reads, and a tap se
   assert.equal(talkAction(reach, { ...quietMic, mic: true }), 'stop');
 });
 
+test('listen_mode: push-to-talk joins a recording already running instead of toggling it off', () => {
+  const reach = { ...zrbReads, listening: true, mode: PUSH_TO_TALK, talk: '/voice' };
+  assert.equal(talkAction(reach, quietMic), 'start');
+});
+
+test('listen_mode: a refused microphone in hands-free says the tap retries it', () => {
+  const reach = { ...zrbReads, mode: HANDS_FREE, talk: '/voice' };
+  const own = { ...quietMic, error: 'microphone: Permission denied' };
+  assert.equal(shouldListenOnItsOwn(reach, own), false);
+  assert.deepEqual(describeTalkButton(reach, own), { disabled: false, label: 'refused · tap to retry' });
+  assert.equal(talkAction(reach, own), 'start');
+});
+
 test('listen_mode: no dictation is voice off; an older zrb keeps the plain switch', () => {
   assert.deepEqual(describeTalkButton({ ...zrbReads, mode: LISTEN_OFF }, quietMic), { disabled: true, label: 'voice off' });
   const older = { ...zrbReads, listening: false, mode: '' };
