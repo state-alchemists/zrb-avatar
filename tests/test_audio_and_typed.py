@@ -139,3 +139,16 @@ def test_closing_sse_tab_releases_outbound_voice(live_server) -> None:
         live_server.post("/event", '{"type":"ping"}')
         time.sleep(0.05)
     assert audio.outbound_owner() is None
+
+
+def test_the_voice_event_carries_how_zrb_listens(live_server) -> None:
+    from zrb_avatar.face import events
+
+    report = {"type": "voice", "remote": True, "name": "Tara", "mode": "ptt", "talk": "/voice"}
+    assert live_server.post("/event", json.dumps(report))[0] == 204
+    said = events.voice_state()
+    assert (said["mode"], said["talk"]) == ("ptt", "/voice")
+
+    # A mode the page does not know is no mode: the button stays the plain switch.
+    assert live_server.post("/event", json.dumps({**report, "mode": "sideways"}))[0] == 204
+    assert events.voice_state()["mode"] == ""

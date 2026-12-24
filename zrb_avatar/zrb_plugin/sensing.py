@@ -20,6 +20,8 @@ from zrb_avatar.zrb_plugin.compat import (
     TriggerInput,
     capture_photo,
     get_camera_backend,
+    get_listen_mode,
+    get_talk_command,
     is_speaking,
 )
 from zrb_avatar.zrb_plugin.speech import NOTHING_TO_SAY, voice_is_here
@@ -250,7 +252,7 @@ async def sense_watch():
         polling.cancel()
 
 
-# How long a voice report that has not changed is still repeated. Every report is the same two
+# How long a voice report that has not changed is still repeated. Every report is the same few
 # fields, so saying them once a second asked the server for nothing: it keeps what it was told.
 # The repeat is for the server that restarted and forgot, which learns it again within this.
 VOICE_REPEAT_SECONDS = 15.0
@@ -259,13 +261,26 @@ VOICE_REPEAT_SECONDS = 15.0
 def voice_report(told: tuple | None, told_at: float, now: float) -> dict | None:
     """The voice event to send now, or None when the server already has it.
 
-    *told* is the `(remote, name)` last sent and *told_at* when. A change goes at once; an unchanged
-    report waits `VOICE_REPEAT_SECONDS` before it is sent again.
+    *told* is the `(remote, name, mode, talk)` last sent and *told_at* when. A change goes at once;
+    an unchanged report waits `VOICE_REPEAT_SECONDS` before it is sent again. `mode` is how zrb
+    listens (`get_listen_mode`), so switching hands-free on moves the page's button within a second,
+    and `talk` is the command a tap sends to start a push-to-talk recording.
     """
-    current = (voice_is_here(), str(CFG.LLM_ASSISTANT_NAME or ""))
+    current = (
+        voice_is_here(),
+        str(CFG.LLM_ASSISTANT_NAME or ""),
+        get_listen_mode(),
+        get_talk_command(),
+    )
     if told == current and now - told_at < VOICE_REPEAT_SECONDS:
         return None
-    return {"type": "voice", "remote": current[0], "name": current[1]}
+    return {
+        "type": "voice",
+        "remote": current[0],
+        "name": current[1],
+        "mode": current[2],
+        "talk": current[3],
+    }
 
 
 async def sense_poll(turns: asyncio.Queue) -> None:
@@ -298,7 +313,8 @@ async def _sense_loop(turns: asyncio.Queue, watcher: LastInput | None) -> None:
         report = voice_report(told_voice, told_voice_at, now)
         if report is not None:
             await asyncio.to_thread(client.send, report)
-            told_voice, told_voice_at = (report["remote"], report["name"]), now
+            told_voice = (report["remote"], report["name"], report["mode"], report["talk"])
+            told_voice_at = now
         view = await asyncio.to_thread(client.ask, "view")
         framing = _framing(view)
         if isinstance(view, dict) and framing and framing != _framing(_face["view"]):

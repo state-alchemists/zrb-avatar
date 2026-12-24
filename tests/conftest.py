@@ -57,7 +57,7 @@ def reset_server_state(tmp_path: Path) -> None:
         state.autonomy.update(server.AUTONOMY_DEFAULTS)
         state.autonomy_for.clear()
         state.model["value"] = None
-        state.voice.update({"remote": False, "name": "", "said": None})
+        state.voice.update({"remote": False, "name": "", "mode": "", "talk": "", "said": None})
         state.speaker["said"] = None
     with state.music_lock:
         state.music["value"] = False

@@ -19,6 +19,8 @@ def voice_state() -> dict:
         "remote": bool(state.voice["remote"]),
         "listening": audio.is_microphone_being_read(),
         "name": str(state.voice["name"]),
+        "mode": str(state.voice["mode"]),
+        "talk": str(state.voice["talk"]),
     }
 
 
@@ -228,7 +230,7 @@ def replay(client: queue.Queue, chosen: str | None) -> None:
         if message:
             client.put(json.dumps(message))
     voice = voice_state()
-    if voice["remote"] or voice["listening"] or voice["name"]:
+    if voice["remote"] or voice["listening"] or voice["name"] or voice["mode"]:
         client.put(json.dumps(voice))
     if state.autonomy != policy.AUTONOMY_DEFAULTS:
         client.put(json.dumps({"type": "autonomy", "value": dict(state.autonomy)}))

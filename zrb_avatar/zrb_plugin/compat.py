@@ -117,6 +117,31 @@ def get_remote_voice_url() -> str | None:
     return get_remote_url()
 
 
+def get_listen_mode() -> str:
+    """How zrb listens to the page: ``hands_free``, ``ptt`` or ``off``; ``""`` on a zrb too old to say.
+
+    The page reads it to listen on its own (hands-free) or to offer a tap to talk (push-to-talk).
+    ``""`` keeps the page as it was before zrb could say: its button follows whether zrb is reading
+    the microphone, and nothing more.
+    """
+    try:
+        from zrb.llm.presentation import dictation
+    except ImportError:  # zrb < 4.0: no mode to read there either
+        return ""
+    # Looked up rather than imported: a zrb from before the mode could be read has the module
+    # and not the function, and the page then keeps the plain switch.
+    get_dictation_mode = getattr(dictation, "get_dictation_mode", None)
+    return str(get_dictation_mode()) if callable(get_dictation_mode) else ""
+
+
+def get_talk_command() -> str:
+    """The command that starts and stops a push-to-talk recording (``/voice`` unless renamed)."""
+    commands = getattr(CFG, "LLM_DICTATION_COMMANDS", None)
+    if isinstance(commands, (list, tuple)) and commands:
+        return str(commands[0])
+    return ""
+
+
 def get_image_tool_return():
     """Lazy-load zrb's `create_image_tool_return` helper across zrb 3.x / 4.0 layouts."""
     try:
@@ -162,7 +187,9 @@ __all__ = [
     "get_binary_content_cls",
     "get_camera_backend",
     "get_image_tool_return",
+    "get_listen_mode",
     "get_remote_voice_url",
+    "get_talk_command",
     "get_speech_backend",
     "is_speaking",
     "llm_chat",
