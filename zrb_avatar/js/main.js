@@ -205,6 +205,9 @@ let talkPending = null;
 // `TALK_STOP_SECONDS`, that zrb stopped too, and sends the command again if it did not.
 let ownsRecording = false;
 let stopCheck = null;
+// Whether the tap's start command has been answered. The command toggles, so a second one may only
+// follow the first: one sent while the first is still on its way can overtake it.
+let isTalkSent = false;
 const audio = createAudio({
   page: pageId,
   onState: now => {
@@ -268,8 +271,10 @@ async function talk() {
     stopOwnRecording();
     setStatusLine(`${reach.name || 'zrb'} didn't start listening`, true);
   }, TALK_START_SECONDS * 1000);
+  isTalkSent = false;
   try {
     await sendTalkCommand();
+    isTalkSent = true;
   } catch (e) {
     endTalkPending();
     audio.stopMic();
@@ -458,7 +463,9 @@ addEventListener('keydown', e => {
 // it now, by command and without the closing silence: with no pause on its way, nothing else can
 // end the recording in the same moment and turn the toggle into a new one. zrb keeps what it heard.
 addEventListener('pagehide', () => {
-  const owned = ownsRecording || !!talkPending;
+  // A start still on its way gets no stop behind it: the two could arrive in either order. The
+  // window for that is the one request's round trip.
+  const owned = ownsRecording || (!!talkPending && isTalkSent);
   endTalkPending();
   clearTimeout(stopCheck);
   ownsRecording = false;
