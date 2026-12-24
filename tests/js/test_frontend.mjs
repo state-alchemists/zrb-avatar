@@ -8,6 +8,7 @@ import { RATE, samples } from '../../zrb_avatar/js/audio_worklets.js';
 import { renderInlineMarkdown, renderMarkdown, toolLine } from '../../zrb_avatar/js/history.js';
 import { createChoice } from '../../zrb_avatar/js/choice.js';
 import { createDesktop } from '../../zrb_avatar/js/desktop.js';
+import { createSpeechHold } from '../../zrb_avatar/js/speech_hold.js';
 
 const require = createRequire(import.meta.url);
 const marked = require('../../zrb_avatar/js/marked.js');
@@ -318,4 +319,22 @@ test('desktop watch tracks overlapping controls and syncs hover when a panel ope
     globalThis.addEventListener = savedAddEventListener;
     globalThis.document = savedDocument;
   }
+});
+
+test('speech_hold keeps her speaking through a gap between mouth chunks', () => {
+  const speech = createSpeechHold(0.6);
+  assert.equal(speech.isSpeaking(0, false), false);
+  assert.equal(speech.isSpeaking(1.0, true), true);
+  // The queue ran dry for a moment; the next chunk is on its way.
+  assert.equal(speech.isSpeaking(1.3, false), true);
+  assert.equal(speech.isSpeaking(1.4, true), true);
+  // Dry for longer than the gap: she has finished.
+  assert.equal(speech.isSpeaking(2.1, false), false);
+});
+
+test('speech_hold ends at once when the mouth is stopped on purpose', () => {
+  const speech = createSpeechHold(0.6);
+  speech.isSpeaking(1.0, true);
+  speech.end();
+  assert.equal(speech.isSpeaking(1.1, false), false);
 });

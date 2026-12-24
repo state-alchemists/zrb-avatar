@@ -85,6 +85,12 @@ The glow says what zrb is doing, and the state decides which animations loop.
 | bright red | asking your permission | `PermissionRequest` |
 | bright cyan | speaking | mouth events |
 
+While she speaks, speaking wins over the state zrb sends: the speaking clips play through the
+whole reply, even when zrb says idle or thinking meanwhile, and she goes back to zrb's latest state
+when she stops. Mouth events arrive a chunk at a time, so a pause shorter than 0.6 s between them
+is still speech rather than a hand-off to idle and back. A new turn (`thinking` straight after
+a reply) stops her mouth at once.
+
 One exception: a run zrb starts inside another one — its memory reviewer, a sub-agent, a skill — is
 not your turn. zrb marks those events, and they are skipped here; without that the glow and the
 caption would sit on thinking after a reply, for as long as nobody spoke.
@@ -954,6 +960,7 @@ to zrb and the window connects to it.
 | `zrb_avatar/face.html` | The page: its style and the three.js / three-vrm imports; the code is in `js/`. |
 | `zrb_avatar/js/main.js` | Wires the frontend together: WebGL bootstrap, model hot-swapping, input listeners, SSE dispatch, and the adaptive-FPS render loop, delegating to focused UI/utility modules (`wake.js`, `loader.js`, `choice.js`, `hud.js`, `history.js`, `typed.js`, `desktop.js`, `camera.js`, `audio.js`, `audio_worklets.js`). |
 | `zrb_avatar/js/clips.js` | Loads the `.vrma` animations as clips for the model. |
+| `zrb_avatar/js/speech_hold.js` | Whether she is still speaking, held through the short gaps between mouth chunks. |
 | `zrb_avatar/js/motion.js` | Which clip plays: the state's pool looping, actions once on top, a cover held at its last frame. |
 | `zrb_avatar/js/alive.js` | The breathing and slow posture drift under every clip and pose, so a held body is alive. |
 | `zrb_avatar/js/expression.js` | Her face: blinks, lip sync, eye contact, smiles, emotions and the five blends behind them, head tilt and nods. |
