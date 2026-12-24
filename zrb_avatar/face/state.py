@@ -59,6 +59,8 @@ camera_registry = cameras.CameraRegistry()
 # How zrb listens, as its plugin says: `hands_free` (the page listens on its own), `on_demand`
 # (a tap sends `talk`, the command that starts a recording) or `off`. Empty from a zrb too old to say, and
 # then the page's button follows whether zrb is reading the microphone, as it always did.
+# `ptt`, which only an unreleased zrb reported, is left out on purpose: that zrb's command only
+# toggles, and a page sending it `start` and `stop` could start a recording with a late stop.
 VOICE_MODES = ("hands_free", "on_demand", "off")
 voice: dict = {"remote": False, "name": "", "mode": "", "talk": "", "said": None}
 speaker: dict = {"said": None}
