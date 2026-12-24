@@ -41,6 +41,10 @@ export function createAudio({ onState, page = '' } = {}) {
   // would otherwise both open a graph, and the second would overwrite the first's fields -- so
   // stopping released one microphone and the other went on capturing.
   let micStarting = false, micGeneration = 0;
+  // A start the browser would not run: a microphone opened outside a press gets a context that stays
+  // suspended until a real gesture, and captures nothing meanwhile. Said rather than left silent, so
+  // a page that listens on its own can ask for the one tap.
+  let needsTap = false;
   let earsContext = null, earsNode = null, earsAbort = null;
   // The same for the speaker: a graph being opened is not a graph that will still be wanted when
   // the module it loads answers. Stopping says which start is current, and a start that wakes up
@@ -53,7 +57,7 @@ export function createAudio({ onState, page = '' } = {}) {
   // the same reason a release before the wait ends cancels it (see the talk button): the press is the
   // whole of the microphone's life here, so it has to look alive from the first moment of it.
   const changed = () => onState?.({
-    mic: listening, starting: micStarting, ears: hearing, elsewhere, blocked, error,
+    mic: listening, starting: micStarting, needsTap, ears: hearing, elsewhere, blocked, error,
   });
   // Said out loud rather than swallowed: a microphone the browser refused has to look like a
   // refusal, not like a switch that does nothing. Only when it is something new, since a reader
@@ -179,6 +183,11 @@ export function createAudio({ onState, page = '' } = {}) {
       if (superseded()) return release(); // a press took over while the browser was asking
       context = await contextAt(RATE);
       if (superseded()) return release();
+      if (context.state !== 'running') {
+        needsTap = true;
+        release();
+        return;
+      }
       await context.audioWorklet.addModule(captureWorkletUrl());
       if (superseded()) return release();
       // Before the graph runs: the blocks it starts sending need somewhere to go.
@@ -195,6 +204,7 @@ export function createAudio({ onState, page = '' } = {}) {
       micContext = context;
       micNode = node;
       listening = true;
+      needsTap = false;
     } catch (e) {
       failed(`microphone: ${e.message || 'did not start'}`);
       release(); // part of it may have opened before the refusal

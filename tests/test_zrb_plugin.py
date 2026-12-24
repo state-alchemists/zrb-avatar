@@ -225,13 +225,21 @@ def test_all_zrb_imports_in_plugin_resolve() -> None:
 
 
 def test_voice_is_reported_on_change_and_repeated_only_after_a_while(monkeypatch) -> None:
-    here = {"remote": False}
+    here = {"remote": False, "mode": "ptt"}
     monkeypatch.setattr(sensing, "voice_is_here", lambda: here["remote"])
+    monkeypatch.setattr(sensing, "get_listen_mode", lambda: here["mode"])
+    monkeypatch.setattr(sensing, "get_talk_command", lambda: "/voice")
     monkeypatch.setattr(sensing, "CFG", SimpleNamespace(LLM_ASSISTANT_NAME="Zaruba"))
 
     first = sensing.voice_report(None, 0.0, 100.0)
-    assert first == {"type": "voice", "remote": False, "name": "Zaruba"}
-    told = (first["remote"], first["name"])
+    assert first == {
+        "type": "voice",
+        "remote": False,
+        "name": "Zaruba",
+        "mode": "ptt",
+        "talk": "/voice",
+    }
+    told = (first["remote"], first["name"], first["mode"], first["talk"])
 
     # Nothing changed: the server already has it.
     assert sensing.voice_report(told, 100.0, 101.0) is None
@@ -240,8 +248,20 @@ def test_voice_is_reported_on_change_and_repeated_only_after_a_while(monkeypatch
     assert sensing.voice_report(told, 100.0, 100.0 + sensing.VOICE_REPEAT_SECONDS) == first
     # A change goes at once.
     here["remote"] = True
-    assert sensing.voice_report(told, 100.0, 101.0) == {
-        "type": "voice",
-        "remote": True,
-        "name": "Zaruba",
-    }
+    assert sensing.voice_report(told, 100.0, 101.0) == {**first, "remote": True}
+
+
+def test_switching_hands_free_on_is_reported_at_once(monkeypatch) -> None:
+    """The page listens on its own within a second of `/handsfree`, not at the next repeat."""
+    here = {"mode": "ptt"}
+    monkeypatch.setattr(sensing, "voice_is_here", lambda: True)
+    monkeypatch.setattr(sensing, "get_listen_mode", lambda: here["mode"])
+    monkeypatch.setattr(sensing, "get_talk_command", lambda: "/voice")
+    monkeypatch.setattr(sensing, "CFG", SimpleNamespace(LLM_ASSISTANT_NAME="Zaruba"))
+    first = sensing.voice_report(None, 0.0, 100.0)
+    assert first is not None
+    told = (first["remote"], first["name"], first["mode"], first["talk"])
+
+    here["mode"] = "hands_free"
+    report = sensing.voice_report(told, 100.0, 101.0)
+    assert report is not None and report["mode"] == "hands_free"

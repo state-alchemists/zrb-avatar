@@ -309,6 +309,10 @@ class Handler(BaseHTTPRequestHandler):
                 state.voice["remote"] = bool(event.get("remote"))
                 name = event.get("name")
                 state.voice["name"] = name.strip() if isinstance(name, str) else ""
+                mode = event.get("mode")
+                state.voice["mode"] = mode if mode in state.VOICE_MODES else ""
+                talk = event.get("talk")
+                state.voice["talk"] = talk.strip() if isinstance(talk, str) else ""
                 events.tell_pages_voice()
                 return self._send_no_content()
             if kind == "choice":

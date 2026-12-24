@@ -20,6 +20,9 @@ import { createWakeLock } from './wake.js';
 import { loadCovers, loadVRM } from './loader.js';
 import { createChoice } from './choice.js';
 import { createHud } from './hud.js';
+import {
+  HANDS_FREE, TALK_START_SECONDS, describeTalkButton, shouldListenOnItsOwn, talkAction,
+} from './listen_mode.js';
 
 // state -> glow colour
 const LOOK = { idle: '#33ccff88', thinking: '#a6f', tool: '#3f9', attention: '#f46', permission: '#f22', speaking: '#6ef' };
@@ -182,8 +185,13 @@ function setState(value) {
   followState();
 }
 
-let reach = { remote: false, listening: false, name: '' };
-let ownAudio = { mic: false, starting: false, ears: false, elsewhere: false, blocked: false, error: '' };
+let reach = { remote: false, listening: false, name: '', mode: '', talk: '' };
+let ownAudio = {
+  mic: false, starting: false, needsTap: false, ears: false, elsewhere: false, blocked: false, error: '',
+};
+// A push-to-talk tap whose recording zrb has not started reading yet. Until it does, "zrb is not
+// reading" is the tap on its way, not a recording that ended, so it does not close the microphone.
+let talkPending = null;
 const audio = createAudio({
   page: pageId,
   onState: now => {
@@ -191,22 +199,63 @@ const audio = createAudio({
     wake.holdAwake('mic', !!(now.mic || now.starting));
     setStatusLine(ownAudio.error || state, !!ownAudio.error);
     paintButtons();
+    listenOnItsOwn();
   },
 });
+
+// Hands-free: the page opens its microphone whenever zrb reads it, with no tap.
+function listenOnItsOwn() {
+  if (shouldListenOnItsOwn(reach, ownAudio)) audio.startMic();
+}
+
+function endTalkPending() {
+  clearTimeout(talkPending);
+  talkPending = null;
+}
+
+// Push-to-talk: zrb's recording command and the microphone, in one press. The audio sent before zrb
+// starts reading waits on the server for it, so the first word is not lost to the hand-over.
+async function talk() {
+  audio.startMic();
+  endTalkPending();
+  talkPending = setTimeout(() => {
+    talkPending = null;
+    if (reach.listening) return;
+    audio.stopMic();
+    setStatusLine(`${reach.name || 'zrb'} didn't start listening`, true);
+  }, TALK_START_SECONDS * 1000);
+  try {
+    const response = await fetch('/text', {
+      method: 'POST',
+      body: reach.talk,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    });
+    if (!response.ok) throw new Error(`the server said ${response.status}`);
+  } catch (e) {
+    endTalkPending();
+    audio.stopMic();
+    setStatusLine(`can't start talking: ${e.message || e}`, true);
+  }
+}
+
+function onTalkPress() {
+  const action = talkAction(reach, ownAudio);
+  if (action === 'start') audio.startMic();
+  else if (action === 'stop') {
+    endTalkPending();
+    audio.stopMic();
+  } else if (action === 'talk') talk();
+}
 window.audio = audio;
 
 function paintButtons() {
-  const who = reach.name || 'zrb';
-  const micError = ownAudio.error?.startsWith('microphone') ? ownAudio.error : '';
   const voiceError = ownAudio.error?.startsWith('speaker') ? ownAudio.error : '';
   if (talkButton) {
-    talkButton.disabled = !reach.listening;
+    const talk = describeTalkButton(reach, ownAudio);
+    talkButton.disabled = talk.disabled;
     talkButton.classList.toggle('on', !!(ownAudio.mic || ownAudio.starting));
-    talkLabel.textContent = micError ? 'refused'
-      : ownAudio.mic ? 'listening…'
-      : ownAudio.starting ? 'starting…'
-      : reach.listening ? 'tap to talk'
-      : reach.remote ? `${who} isn't listening` : `${who} can't hear you`;
+    talkLabel.textContent = talk.label;
+    talkButton.setAttribute('aria-label', talk.label);
   }
   if (voiceButton) {
     const sounding = !!ownAudio.ears && !ownAudio.blocked;
@@ -214,9 +263,9 @@ function paintButtons() {
     voiceButton.classList.toggle('on', sounding);
     voiceIcon.textContent = sounding ? '🔊' : '🔇';
     voiceLabel.textContent = voiceError ? 'refused'
-      : ownAudio.blocked ? 'tap for voice'
-      : ownAudio.elsewhere ? 'voice elsewhere'
-      : sounding ? 'voice on' : 'voice off';
+      : ownAudio.blocked ? 'tap for speaker'
+      : ownAudio.elsewhere ? 'speaker elsewhere'
+      : sounding ? 'speaker on' : 'speaker off';
   }
   if (lensButton) {
     lensButton.disabled = !reach.remote;
@@ -372,10 +421,12 @@ if (talkButton) {
   talkButton.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
     e.preventDefault();
-    audio.toggleMic();
+    onTalkPress();
   });
+  // A press is held only while the window is: leaving it closes a recording. Hands-free is not a
+  // press, so clicking back into the terminal leaves her listening.
   addEventListener('blur', () => {
-    if (audio.listening) audio.stopMic();
+    if (audio.listening && reach.mode !== HANDS_FREE) audio.stopMic();
   });
 }
 desktop.watch(document.querySelectorAll('#choice, #controls button, #keys textarea'));
@@ -511,11 +562,15 @@ function onEvent({ data }) {
       remote: !!msg.remote,
       listening: !!msg.listening,
       name: typeof msg.name === 'string' ? msg.name : '',
+      mode: typeof msg.mode === 'string' ? msg.mode : '',
+      talk: typeof msg.talk === 'string' ? msg.talk : '',
     };
+    if (reach.listening) endTalkPending();
     if (!reach.remote && audio.hearing) audio.stopEars();
-    if (!reach.listening && audio.listening) audio.stopMic();
+    if (!reach.listening && !talkPending && (audio.listening || ownAudio.starting)) audio.stopMic();
     if (!reach.remote && pageCamera.names.length) pageCamera.release();
     paintButtons();
+    listenOnItsOwn();
   } else if (msg.type === 'emotion' && msg.source !== 'user' && autonomy.emotion) {
     her.expression.show(msg.value, msg.strength);
     if (her.clips.actions?.[msg.value] && !her.motion.acting) her.motion.act(clipByName(her.clips, msg.value));

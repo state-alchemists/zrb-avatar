@@ -8,6 +8,9 @@ import { RATE, samples } from '../../zrb_avatar/js/audio_worklets.js';
 import { renderInlineMarkdown, renderMarkdown, toolLine } from '../../zrb_avatar/js/history.js';
 import { createChoice } from '../../zrb_avatar/js/choice.js';
 import { createDesktop } from '../../zrb_avatar/js/desktop.js';
+import {
+  HANDS_FREE, LISTEN_OFF, PUSH_TO_TALK, describeTalkButton, shouldListenOnItsOwn, talkAction,
+} from '../../zrb_avatar/js/listen_mode.js';
 
 const require = createRequire(import.meta.url);
 const marked = require('../../zrb_avatar/js/marked.js');
@@ -318,4 +321,41 @@ test('desktop watch tracks overlapping controls and syncs hover when a panel ope
     globalThis.addEventListener = savedAddEventListener;
     globalThis.document = savedDocument;
   }
+});
+
+const zrbReads = { remote: true, listening: true, name: 'Tara' };
+const quietMic = { mic: false, starting: false, needsTap: false, error: '' };
+
+test('listen_mode: hands-free listens on its own and keeps the button out of the way', () => {
+  const reach = { ...zrbReads, mode: HANDS_FREE, talk: '/voice' };
+  assert.equal(shouldListenOnItsOwn(reach, quietMic), true);
+  assert.deepEqual(describeTalkButton(reach, { ...quietMic, mic: true }), { disabled: true, label: 'listening…' });
+  assert.equal(talkAction(reach, { ...quietMic, mic: true }), 'none');
+  // A speaker refusal is not a reason to stop listening.
+  assert.equal(shouldListenOnItsOwn(reach, { ...quietMic, error: 'speaker refused: 409' }), true);
+});
+
+test('listen_mode: hands-free asks for the one tap a browser wants', () => {
+  const reach = { ...zrbReads, mode: HANDS_FREE, talk: '/voice' };
+  const own = { ...quietMic, needsTap: true };
+  assert.equal(shouldListenOnItsOwn(reach, own), false);
+  assert.deepEqual(describeTalkButton(reach, own), { disabled: false, label: 'tap to start listening' });
+  assert.equal(talkAction(reach, own), 'start');
+});
+
+test('listen_mode: push-to-talk offers a tap even before zrb reads, and a tap sends the command', () => {
+  const reach = { ...zrbReads, listening: false, mode: PUSH_TO_TALK, talk: '/voice' };
+  assert.equal(shouldListenOnItsOwn(reach, quietMic), false);
+  assert.deepEqual(describeTalkButton(reach, quietMic), { disabled: false, label: 'tap to talk' });
+  assert.equal(talkAction(reach, quietMic), 'talk');
+  assert.equal(talkAction(reach, { ...quietMic, mic: true }), 'stop');
+});
+
+test('listen_mode: no dictation is voice off; an older zrb keeps the plain switch', () => {
+  assert.deepEqual(describeTalkButton({ ...zrbReads, mode: LISTEN_OFF }, quietMic), { disabled: true, label: 'voice off' });
+  const older = { ...zrbReads, listening: false, mode: '' };
+  assert.deepEqual(describeTalkButton(older, quietMic), { disabled: true, label: "Tara isn't listening" });
+  assert.equal(talkAction({ ...zrbReads, mode: '' }, quietMic), 'start');
+  // Push-to-talk with no command to send falls back to the plain switch too.
+  assert.equal(talkAction({ ...zrbReads, mode: PUSH_TO_TALK, talk: '' }, quietMic), 'start');
 });
