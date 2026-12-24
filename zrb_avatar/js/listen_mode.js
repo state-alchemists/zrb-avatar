@@ -4,15 +4,15 @@
 // * `hands_free` — the page listens on its own whenever zrb reads the microphone. The button is not
 //   a switch then; it only asks for the one tap a browser wants before it lets a page start a
 //   microphone it did not start in a press (`needsTap`), or retries one that was refused.
-// * `ptt` — a tap sends zrb its recording command (`talk`) and opens the microphone in the same
-//   press; a second tap closes it, and the silence that ends the request ends zrb's recording. A
-//   recording already running (started from the terminal, or another page) is joined rather than
-//   commanded: the command toggles, so sending it again would end that recording instead.
+// * `on_demand` — a tap sends zrb its recording command (`talk`) with `start` and an id for the tap,
+//   and opens the microphone in the same press; a second tap closes it, and the silence that ends
+//   the request ends zrb's recording. A recording already running (started from the terminal, or
+//   another page) is joined rather than commanded, so the page never ends one it did not ask for.
 // * `off` — zrb has no dictation, so there is nothing to talk to.
 // * `''` — a zrb too old to say: the button is the switch it always was, live while zrb reads.
 
 export const HANDS_FREE = 'hands_free';
-export const PUSH_TO_TALK = 'ptt';
+export const ON_DEMAND = 'on_demand';
 export const LISTEN_OFF = 'off';
 
 // How long a tap waits for zrb to start reading before the microphone is closed again: a command
@@ -20,11 +20,9 @@ export const LISTEN_OFF = 'off';
 export const TALK_START_SECONDS = 5;
 
 // How long after the page stops sending a recording it started zrb may still be reading before the
-// page sends the command again to end it. Closing the microphone sends `CLOSING` (1.5 s) of silence,
-// which ends a recording that heard speech at zrb's default pause (1.0 s); a recording that heard
-// nothing, or a longer `LLM_DICTATION_SILENCE`, never sees that pause. The command toggles, so it is
-// sent only once this has passed with zrb still reading: sooner, it could race the silence's own end
-// and start a new recording instead of stopping the old one.
+// page sends the tap's `stop` to end it. Closing the microphone sends `CLOSING` (1.5 s) of silence,
+// which ends a recording that heard speech at zrb's default pause (1.0 s), keeping its last words; a
+// recording that heard nothing, or a longer `LLM_DICTATION_SILENCE`, never sees that pause.
 export const TALK_STOP_SECONDS = 2.5;
 
 // `reach` is what the server says ({ remote, listening, name, mode, talk }); `own` is the page's
@@ -41,7 +39,7 @@ export function describeTalkButton(reach, own) {
     if (!reach.listening) return { disabled: true, label: `${who} isn't listening` };
     return { disabled: true, label: 'starting…' };
   }
-  if (mode === PUSH_TO_TALK) {
+  if (mode === ON_DEMAND) {
     if (micError) return { disabled: false, label: 'refused' };
     if (own.mic) return { disabled: false, label: 'listening…' };
     if (own.starting) return { disabled: false, label: 'starting…' };
@@ -70,7 +68,7 @@ export function shouldListenOnItsOwn(reach, own) {
 export function talkAction(reach, own) {
   const mode = effectiveMode(reach);
   if (mode === HANDS_FREE) return own.mic || own.starting ? 'none' : 'start';
-  if (mode === PUSH_TO_TALK) {
+  if (mode === ON_DEMAND) {
     if (own.mic || own.starting) return 'stop';
     return reach.listening ? 'start' : 'talk';
   }
@@ -78,8 +76,8 @@ export function talkAction(reach, own) {
   return own.mic || own.starting ? 'stop' : 'start';
 }
 
-// Push-to-talk needs a command to send; without one the page falls back to the plain switch.
+// On demand needs a command to send; without one the page falls back to the plain switch.
 function effectiveMode(reach) {
-  if (reach.mode === PUSH_TO_TALK && !reach.talk) return '';
+  if (reach.mode === ON_DEMAND && !reach.talk) return '';
   return reach.mode || '';
 }

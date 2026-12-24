@@ -225,7 +225,7 @@ def test_all_zrb_imports_in_plugin_resolve() -> None:
 
 
 def test_voice_is_reported_on_change_and_repeated_only_after_a_while(monkeypatch) -> None:
-    here = {"remote": False, "mode": "ptt"}
+    here = {"remote": False, "mode": "on_demand"}
     monkeypatch.setattr(sensing, "voice_is_here", lambda: here["remote"])
     monkeypatch.setattr(sensing, "get_listen_mode", lambda: here["mode"])
     monkeypatch.setattr(sensing, "get_talk_command", lambda: "/voice")
@@ -236,7 +236,7 @@ def test_voice_is_reported_on_change_and_repeated_only_after_a_while(monkeypatch
         "type": "voice",
         "remote": False,
         "name": "Zaruba",
-        "mode": "ptt",
+        "mode": "on_demand",
         "talk": "/voice",
     }
     told = (first["remote"], first["name"], first["mode"], first["talk"])
@@ -253,7 +253,7 @@ def test_voice_is_reported_on_change_and_repeated_only_after_a_while(monkeypatch
 
 def test_switching_hands_free_on_is_reported_at_once(monkeypatch) -> None:
     """The page listens on its own within a second of `/handsfree`, not at the next repeat."""
-    here = {"mode": "ptt"}
+    here = {"mode": "on_demand"}
     monkeypatch.setattr(sensing, "voice_is_here", lambda: True)
     monkeypatch.setattr(sensing, "get_listen_mode", lambda: here["mode"])
     monkeypatch.setattr(sensing, "get_talk_command", lambda: "/voice")
