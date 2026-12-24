@@ -145,10 +145,12 @@ export function createAudio({ onState, page = '' } = {}) {
   // Whatever happened, in this order: the microphone really off, then the request ended. Reversed, a
   // block could still arrive at a controller that had closed, and 'off' has to mean nothing is
   // captured.
-  function releaseMic() {
+  // `closing` false leaves out the closing silence: a caller that ends zrb's recording by command
+  // itself (a page going away) must not also end it by a pause, or the two race a toggle.
+  function releaseMic(closing = true) {
     // A graph that was running, as against a start that failed before it made one: only the first has
     // speech behind it to close.
-    const wasListening = !!micNode;
+    const wasListening = !!micNode && closing;
     micNode?.port.close();
     micStream?.getTracks().forEach(track => track.stop());
     micContext?.close().catch(() => {});
@@ -217,12 +219,12 @@ export function createAudio({ onState, page = '' } = {}) {
 
   // Ending the request, not muting it: nothing is captured after this returns. A start still on its
   // way is cancelled rather than raced -- it stops whatever it opened when it notices it is stale.
-  function stopMic() {
+  function stopMic({ closing = true } = {}) {
     if (!listening && !micStarting) return;
     micGeneration++;
     micStarting = false;
     listening = false;
-    releaseMic();
+    releaseMic(closing);
     changed();
   }
 

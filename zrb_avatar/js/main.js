@@ -226,18 +226,25 @@ function endTalkPending() {
   talkPending = null;
 }
 
-function sendTalkCommand() {
+// `keepalive` lets the command outlive the page, for the one sent as it goes away.
+function sendTalkCommand({ keepalive = false } = {}) {
   return fetch('/text', {
     method: 'POST',
     body: reach.talk,
     headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    keepalive,
   }).then(response => {
     if (!response.ok) throw new Error(`the server said ${response.status}`);
   });
 }
 
-// The page stopped sending a recording it asked for: make sure zrb's recording ends too.
+// The page stopped sending a recording it asked for: make sure zrb's recording ends too. A tap
+// still waiting for zrb counts as asked for, since zrb may yet start it.
 function stopOwnRecording() {
+  if (talkPending) {
+    endTalkPending();
+    ownsRecording = true;
+  }
   audio.stopMic();
   if (!ownsRecording) return;
   clearTimeout(stopCheck);
@@ -447,7 +454,20 @@ addEventListener('keydown', e => {
   audio.startEars();
   audio.startMic();
 });
-addEventListener('pagehide', () => audio.stop());
+// A page going away cannot wait `TALK_STOP_SECONDS` to check on a recording it asked for, so it ends
+// it now, by command and without the closing silence: with no pause on its way, nothing else can
+// end the recording in the same moment and turn the toggle into a new one. zrb keeps what it heard.
+addEventListener('pagehide', () => {
+  const owned = ownsRecording || !!talkPending;
+  endTalkPending();
+  clearTimeout(stopCheck);
+  ownsRecording = false;
+  if (owned && reach.talk) {
+    audio.stopMic({ closing: false });
+    sendTalkCommand({ keepalive: true }).catch(() => {});
+  }
+  audio.stop();
+});
 
 if (talkButton) {
   talkButton.addEventListener('pointerdown', e => {
@@ -458,7 +478,8 @@ if (talkButton) {
   // A press is held only while the window is: leaving it closes a recording. Hands-free is not a
   // press, so clicking back into the terminal leaves her listening.
   addEventListener('blur', () => {
-    if (audio.listening && reach.mode !== HANDS_FREE) stopOwnRecording();
+    const isMicOn = audio.listening || ownAudio.starting || !!talkPending;
+    if (isMicOn && reach.mode !== HANDS_FREE) stopOwnRecording();
   });
 }
 desktop.watch(document.querySelectorAll('#choice, #controls button, #keys textarea'));
