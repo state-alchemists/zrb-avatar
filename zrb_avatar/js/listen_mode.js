@@ -19,6 +19,14 @@ export const LISTEN_OFF = 'off';
 // zrb refused (a recording already running elsewhere) must not leave a page capturing into nothing.
 export const TALK_START_SECONDS = 5;
 
+// How long after the page stops sending a recording it started zrb may still be reading before the
+// page sends the command again to end it. Closing the microphone sends `CLOSING` (1.5 s) of silence,
+// which ends a recording that heard speech at zrb's default pause (1.0 s); a recording that heard
+// nothing, or a longer `LLM_DICTATION_SILENCE`, never sees that pause. The command toggles, so it is
+// sent only once this has passed with zrb still reading: sooner, it could race the silence's own end
+// and start a new recording instead of stopping the old one.
+export const TALK_STOP_SECONDS = 2.5;
+
 // `reach` is what the server says ({ remote, listening, name, mode, talk }); `own` is the page's
 // microphone ({ mic, starting, needsTap, error }). Returns { disabled, label }.
 export function describeTalkButton(reach, own) {
