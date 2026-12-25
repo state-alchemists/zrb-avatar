@@ -235,7 +235,7 @@ def start_reading_outbound(page_id: str) -> tuple["Channel", int] | None:
 def claim_outbound(page_id: str) -> None:
     """*page_id* has pressed its voice button: her voice is this page's from now on.
 
-    Ownership moves here and nowhere else. A reload is not a press (Go, 2026-12-06), and neither is
+    Ownership moves here and nowhere else. A reload is not a press, and neither is
     the ask a rate change or a woken screen makes, so a page comes back to her voice by pressing its
     button and not by loading itself.
 

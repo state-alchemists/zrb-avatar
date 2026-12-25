@@ -1,7 +1,7 @@
 """Put a clip's feet on the library floor, and change nothing else.
 
 Every source in this library measures height from a different origin, and two of them disagree
-about which axis is even up. Converted side by side, the result is what Go saw in the window:
+about which axis is even up. Converted side by side, the result is what the window showed:
 
     idle/Idle             feet at  +8.3 cm
     idle/Akimbo           feet at -93.3 cm      (a metre underground)
@@ -44,7 +44,7 @@ core = SourceFileLoader("author", os.path.join(HERE, "author-vrma.py")).load_mod
 
 MODEL = "/tmp/pmcream"
 # The name is captured lazily up to the `.vrma`, not as "no spaces": a clip may be called
-# `Drunk Dance.vrma` (two in Go's own folder are), and an `\S+` stopped at the space, so the probe's
+# `Drunk Dance.vrma` (two in the library are), and an `\S+` stopped at the space, so the probe's
 # answer for it was silently dropped and the file read as "did not answer".
 FLOOR = re.compile(r"^(.*?\.vrma)\b.*?\n  floor: lowest foot at ([-\d.]+) cm", re.M)
 ROUNDS = 4
@@ -79,7 +79,7 @@ def per_cm(hips, axis):
     """What one centimetre of shift is worth, in this file's own units.
 
     A VRMA writes metres -- `gltf2vrma.py` puts the hips at 0.917, `bvh2vrma.mjs` at 0.98 -- so a
-    shift in centimetres has to be divided by 100. Two of Go's own clips are not: their hips read
+    shift in centimetres has to be divided by 100. Two of the library's clips are not: their hips read
     **90.57**, a centimetre figure with a scaled ancestor above it, and dividing by 100 moved them
     by a hundredth of what was asked. `floor.py` asked twice, measured 12.1 -> 11.9, and gave up
     reporting them off the floor, which is what it should do when a shift does not take -- but the

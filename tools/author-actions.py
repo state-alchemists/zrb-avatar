@@ -106,7 +106,7 @@ EXTEND = {"Index": -85, "Middle": -85, "Ring": -90, "Little": -95}
 
 # The last joint, which nothing can measure: rotating it moves no other bone, so every joint probe is
 # blind to it and only a render (or the mesh) shows the result. At 0 the fingertips keep the rig's
-# resting 13 degrees of curl and read as a claw in profile — what Go saw and called "not fully open";
+# resting 13 degrees of curl and read as a claw in profile — what reads as "not fully open" in profile;
 # at -50 the profile is a flat hand. Checked against -30, -45, -55 and -60 in `render.sh ... profile`.
 DISTAL = -50
 
@@ -165,7 +165,7 @@ def shush_hand(side, amount=1.0):
     Only the index is opened, so the other three keep the base pose's curl; that is the gesture, not
     an unfinished open hand.
 
-    **The thumb stands off the fist.** Go's reference drawing for the shush shows the thumb clearly,
+    **The thumb stands off the fist.** The reference drawing for the shush shows the thumb clearly,
     sticking out beside the curled fingers — a thumb left folded in the base pose disappears behind
     the hand from the front and the fist reads as a stump. `hand_open`'s thumb values (metacarpal 60,
     proximal -40, distal -40) are what lift it clear.
@@ -242,8 +242,8 @@ def wave_arm(abduction, swing, twist, elbow, forearm_twist=-58):
 def wave_beats():
     """A wave that moves: the elbow travels with the beat, the hand is open, the palm faces you.
 
-    **The hand's face is the wrist's roll, and the axes had to be measured.** Go: *"when you wave,
-    your palm should face to someone you wave to, right?"* — and then, when it still looked wrong:
+    **The hand's face is the wrist's roll, and the axes had to be measured.** The palm has to face
+    whoever is being waved to — and then, when it still looked wrong:
     *"I think the wrist need to rotate a bit."* Both right. Read off the joints rather than the bone
     frames (a bone's local axes are a rig convention; joints are anatomy):
 
@@ -252,7 +252,7 @@ def wave_beats():
         palm    = fingers x across                        the palm's side, verified against the
                                                          rest fist: the fingertips curl onto it
 
-    Measured over the reference `Greeting` clip Go accepts: its fingers are (-0.07, 0.92, -0.39) and
+    Measured over the reference `Greeting` clip: its fingers are (-0.07, 0.92, -0.39) and
     its palm is (0.98, 0.13, 0.14) as (forward, up, outward) — fingers up, palm square to the viewer.
     Ours was (-0.95 outward) on the palm: the hand showed its edge, tilted up. That is the broken
     wrist, and no amount of the forearm's twist fixed it.
@@ -311,7 +311,7 @@ def greeting_beats():
     **What the first version got wrong, seen on screen and not in any number.** It held one
     open palm at shoulder height and called it a greeting. Rendered across its length it read as
     *"halt"* — a still hand held up at you is the stop gesture, whatever the intent behind it —
-    and Go said so: *"That Greetings is also weird."* A greeting has to move. The beats are the
+    and a greeting has to move. The beats are the
     whole difference between a wave and a barrier.
 
     So the three poses are `wave_beats()`'s verified ones, unchanged (palm 0.98 forward, fingers
@@ -346,8 +346,8 @@ def greeting_beats():
 def attention_beats():
     """A hand offered out to the side, palm to you, for *"look here"*.
 
-    Go: *"when you tell secret, thumbs up, and asking to 'look here' the finger should be corrected
-    also"* — and the render showed why the fingers were the smaller half of it: with an open hand
+    When told to "look here", the finger should be corrected too — and the render showed why the
+    fingers were the smaller half of it: with an open hand
     the old pose (hand 14.7 cm out, 47 up, in front of my face) covered my own face instead of
     presenting anything. Re-solved onto the target 20 cm out, 18 forward, 40 up with the elbow out
     and below: abduction 20, swing 40, twist -20, elbow 90 puts the hand at (19.9, 21.1, 41.8) with
@@ -390,18 +390,18 @@ def nod_beats():
 def secret_beats(hand, wrist=None, reach=None, side="right", glance=-6):
     """A secret: a hand up beside my mouth, and a lean toward you.
 
-    Go, twice: *"the hand and the body should not be that close, the hand should open a bit"*, and
-    then a reference of a flat open hand held beside the mouth, and another of a one-finger shush.
+    The hand and the body should not be that close, and the hand should open a bit: a reference of
+    a flat open hand held beside the mouth, and another of a one-finger shush.
     So the open hand's arm is solved to hold the wrist **20 cm from my head** — measured, `_frame.mjs`
     reports the wrist-to-head distance — where the old pose sat at 15.5 cm and visibly touched my
     cheek. The arm: abduction 10, swing 50, twist 20, elbow 80, landing at (-13.0, 20.5, 44.1) with
     the elbow at (-17.5, 9.8, 24.0), 20 cm below the hand.
 
-    The hand is a parameter, because the two references disagree about its shape and only Go can
-    settle which reads better: `hand_open` for the flat hand, `shush_hand` for one finger up.
+    The hand is a parameter, because the two references disagree about its shape and only a render
+    settles which reads better: `hand_open` for the flat hand, `shush_hand` for one finger up.
 
-    **The two variants face opposite ways, and each brings its own arm and wrist.** Go settled it
-    with a shush photograph and a telling-a-secret drawing, after three wrong guesses of mine:
+    **The two variants face opposite ways, and each brings its own arm and wrist.** A shush
+    photograph and a telling-a-secret drawing settled it:
 
     | | what the viewer sees | measured, in the leaned hold |
     |---|---|---|
@@ -501,8 +501,7 @@ CLIPS = {
                        "I lean in, bring an open hand up beside my mouth, glance aside and ease back.",
                        lambda: secret_beats(lambda amount=1.0: hand_open("right", amount),
                                             {"x": 30, "y": 0, "z": 0})),
-    # "TellingASecretShush" is parked, not shipped: Go, after eight attempts, *"OMG let's not using
-    # shush, you have try so many times and still fail"*. The pose that came closest is kept in
+    # "TellingASecretShush" is parked, not shipped: eight attempts did not land it. The pose that came closest is kept in
     # parked/ with its measurements and the reason — see parked/README.md. Do not re-add it without
     # a reference frame of the hand to match, because prose about "the side of the hand" produced
     # three different poses and none of them was right.

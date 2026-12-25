@@ -624,7 +624,7 @@ one to install from the menu in 108.
 
 **While the screen would sleep.** The screen is held on while she is in use — while her microphone is
 open or opening, and while she is speaking — with the Screen Wake Lock, so a phone that dims
-mid-answer does not take her voice with it (Go, 2026-11-29). It is not held for the page as a whole:
+mid-answer does not take her voice with it. It is not held for the page as a whole:
 a lit screen nobody is looking at is a phone found flat at noon. There is a fourth reason, and it is
 yours: the `stays lit` button holds the lock for as long as it is on, off until someone asks for it and
 kept in the page's own storage so the next visit starts where the last one ended. A reason is counted

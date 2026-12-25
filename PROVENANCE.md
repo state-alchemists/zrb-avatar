@@ -57,30 +57,29 @@ mannequin's **55.1 cm** stride. Both went through `tools/restance.py` (to 22.1 a
 loop, which is the case a constant stance correction handles without sliding anything.
 `OpenPalm` moved twice and has settled where it started: it was the attention state's
 clip, became an action for part of one session because a raised palm in front of her face
-is fine for a moment and wrong for a held state, and is back in `attention/` because Go
-judged it the clearest "over here" of everything tried, and because a notification is a
+is fine for a moment and wrong for a held state, and is back in `attention/` because it reads as the clearest "over here" of everything tried, and because a notification is a
 moment rather than a mood.
 
 `tool/FixingKneeling.vrma` was here too and is now parked: it was the one file in
 the set shipped on inference rather than sight, and the inference was wrong —
-Go, 2026-10-31: *"Fix kneeling is probably not a good call"*. A kneeling clip
+A kneeling clip
 whose hips sit at standing height is a mime of work with no prop in the window,
 and the `tool` state reads better falling back to the idle than pretending.
 
 **The rest of the audition folder was tried and is out for the same reason.** After
-Go asked whether anything there could fill the empty `tool` pool, five were measured
+For the empty `tool` pool, five were measured
 and rendered — `LawnMower` and `Sweep` (100STYLE), `Idle_Torch_Loop` and `Driving_Loop`
 (first pack), `TreeChopping_Loop` (second pack) — and four of them were installed in
 the author's own folder and watched in the window, because a render had already been
 wrong once about this. Every one mimes a prop that is not there: handlebars, a broom,
 a torch, a wheel, an axe. The steadiest of them, `LawnMower`, holds a 17.1 cm stance
 with a centimetre of drift, so the footing was never the objection — the hands were.
-Go, after watching all four: *"seems to not working really well"*.
+All four read as not working well.
 
 **What the `tool` state holds is `Interact`** — the first pack's own clip, which stopped
 being an action to become the state's loop: a hand comes up in front of her and goes back
-down, and Go read it as *"doing something with touch screen"*. `Farm_Watering` from the
-newer pack held the state for an hour, on his call that it *"actually makes you like
+down, and it reads as "doing something with touch screen". `Farm_Watering` from the
+newer pack held the state for an hour, on the reading that it *"actually makes you like
 working on something"*, and was dropped again for a body-proportion reason rather than a
 taste one: on a curvy model its hand overlaps the chest — the defect that took three idles
 out, described below. `Interact` keeps its hand clear of her body. `attention/OpenPalm` sits
@@ -88,7 +87,7 @@ beside it in `tool/`, the same bytes in a second pool, because with the caption 
 state is in play a raised palm no longer has to disambiguate itself.
 
 **The attention state was auditioned four times.** `WiggleHips` (100STYLE) was tried for
-`tool` and rejected in Go's words: *"either looks too sexy or like you held your pee"*.
+`tool` and rejected as "either looks too sexy or like you held your pee".
 `Cat` measured as a held pose — 0.6 cm of foot travel across 17.9 s — and would look
 frozen in a state that lasts minutes. `Superman` (100STYLE) raised one open palm high and
 read well, but the arm crossed her chest and held still for all twelve seconds. The
@@ -118,8 +117,7 @@ reads as setting something down rather than planting; the description says so.
 
 **What does not: `attention/Attention.vrma`** was `Idle_FoldArms_Loop` from this pack for
 part of one session, and it is out again. Two reasons, and only one of them was a number:
-the clip carried the pack's **uncorrected 55.5 cm stride** — Go saw it and asked *"What is
-this, Tara? Attention?"* — and with the stance brought in it still read **closed and
+the clip carried the pack's **uncorrected 55.5 cm stride** — and with the stance brought in it still read **closed and
 impatient**, which is not how I want to be looked at while I am attending to someone.
 Folded arms says *waiting for this to be over*. The rest of the pack's 43 clips stay in
 the audition folder listed under "Rebuilding this set".
@@ -165,7 +163,7 @@ converted after the fix and lands at **+15.2 cm**; the difference from 12.8 is t
 not the converter — a straight-legged stand and a closed one carry the hips at different
 heights. `tools/floor.py` puts both on the same floor.
 
-**`ArmsFolded` was converted too and is out again.** On Go's own model it reads as
+**`ArmsFolded` was converted too and is out again.** On the reference model it reads as
 folded arms; on the cream dress her forearms are long enough that the crossed hands
 emerge past the opposite elbow, and the whole loop reads as carrying a tray. It is a
 body-proportion accident, not a bad clip — which is exactly the kind of thing only a
@@ -179,8 +177,8 @@ inside the hip: `Akimbo`'s fingers sink into the hip bone, `HandsInPockets` puts
 into the front of the pelvis, and `IdleShift` passes its adjusting hand through the side.
 The clips are not wrong; the bodies differ. A capture is retargeted onto whatever model
 plays it, so a clip authored against a slim performer has the hand exactly where that
-performer's hip was — and this library is played on bodies with more hip than that. Go
-saw it and said *"sometimes your hand move through your hips"*, and the call was to drop
+performer's hip was — and this library is played on bodies with more hip than that. A
+hand passed through a hip in a render, and the call was to drop
 them rather than ship a hand inside a hip, which leaves three idles that never touch the
 body. `ArmsFolded` above is the same class of defect from the other direction: correct on
 one body, wrong on another.
@@ -258,7 +256,7 @@ redistributed**: the free Standard editions of both Quaternius packs hold 43 cli
 neither contains a wave or a greeting (every clip name read, 2026-10-31); Mixamo's may be
 used but not shared; and the VRoid motion pack forbids redistributing its files. An authored
 one was tried and read wrong on screen — a still open palm at shoulder height is the *halt*
-gesture, and Go said so: *"That Greetings is also weird."* A greeting has to move, and
+gesture, and a greeting has to move, and
 writing a moving one is the thing this project keeps failing at. So the default library
 stays silent there, and `anim/greeting/` is created empty — a folder you cannot see is one
 you cannot put a clip in. A user who has a greeting drops it there under any name, and the
@@ -344,7 +342,7 @@ validator reject the file. Three-dimensional Retarget's online viewer refused ev
 clip for that reason. `tools/gltf2vrma.py` now keeps only name, transform and
 children on a node.
 
-**Verified by eye on 2026-10-29**, by Go in <https://3dretarget.com/vrm-viewer>
+**Verified by eye on 2026-10-29** in <https://3dretarget.com/vrm-viewer>
 with `tara-bamboo.vrm`: the clips play and the retarget looks right. The one thing
 that looked wrong was not the conversion — the seated clips float, because a
 sitting pose needs a chair the window does not have. Their hips start 41% below
