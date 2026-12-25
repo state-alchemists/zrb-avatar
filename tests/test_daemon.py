@@ -97,8 +97,9 @@ def test_stop_says_when_nothing_runs(tmp_path: Path) -> None:
             with mock.patch.object(cli.daemon, "read_pid", lambda p: None):
                 printed = io.StringIO()
                 with contextlib.redirect_stdout(printed):
-                    cli.stop()
-    assert "nothing to stop" in printed.getvalue()
+                    said = cli.stop()
+    assert "nothing to stop" in said
+    assert printed.getvalue() == ""
 
 
 def test_reused_pid_is_refused(tmp_path: Path) -> None:
@@ -110,11 +111,11 @@ def test_reused_pid_is_refused(tmp_path: Path) -> None:
             with mock.patch.object(cli.os, "kill", lambda *a: signalled.append(a)):
                 printed = io.StringIO()
                 with contextlib.redirect_stdout(printed):
-                    cli.stop()
-    said = printed.getvalue()
+                    said = cli.stop()
     if cli.daemon.started_at(4242) is None:
         return
     assert "refused" in said
+    assert printed.getvalue() == ""
     assert signalled == []
 
 
@@ -128,9 +129,10 @@ def test_status_reports_running_and_stale(tmp_path: Path) -> None:
             ):
                 printed = io.StringIO()
                 with contextlib.redirect_stdout(printed):
-                    cli.status()
-    assert "running as pid 4242" in printed.getvalue()
-    assert "answering" in printed.getvalue()
+                    said = cli.status()
+    assert "running as pid 4242" in said
+    assert "answering" in said
+    assert printed.getvalue() == ""
 
     with mock.patch.object(cli, "PID", path):
         with mock.patch.object(daemon, "running", lambda pid: False):
@@ -139,9 +141,10 @@ def test_status_reports_running_and_stale(tmp_path: Path) -> None:
             ):
                 printed = io.StringIO()
                 with contextlib.redirect_stdout(printed):
-                    cli.status()
-    assert "is gone" in printed.getvalue()
-    assert "not answering" in printed.getvalue()
+                    said = cli.status()
+    assert "is gone" in said
+    assert "not answering" in said
+    assert printed.getvalue() == ""
 
 
 def test_status_forwards_auth_token(tmp_path: Path) -> None:
@@ -159,6 +162,7 @@ def test_status_forwards_auth_token(tmp_path: Path) -> None:
                 with mock.patch.object(daemon, "answering", answer):
                     printed = io.StringIO()
                     with contextlib.redirect_stdout(printed):
-                        cli.status()
+                        said = cli.status()
     assert asked.get("Authorization") == "Bearer a-secret-long-enough"
-    assert "answering" in printed.getvalue()
+    assert "answering" in said
+    assert printed.getvalue() == ""

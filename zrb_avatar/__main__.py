@@ -17,6 +17,8 @@ zrb-avatar model <name>      switch every open window to <name>.vrm, and remembe
 zrb-avatar dirs              where models and animations are looked up
 zrb-avatar anim [reset]      what ~/.zrb/avatar/anim holds, and which clips are your own;
                              `anim reset` puts the shipped ones back, keeping your edits
+
+Every command here is also a zrb task: `zrb avatar status` says what `zrb-avatar status` does.
 """
 
 import getpass
@@ -45,6 +47,16 @@ LOG = Path(tempfile.gettempdir()) / "zrb-avatar.log"
 # How `stop` and `status` find it again: the log is in the temp folder, the pid beside the
 # models, so it survives a reboot that clears the temp folder.
 PID = config.HOME / "server.pid"
+# What `music` takes: play while idle, stay still, or follow the system's own answer again.
+MUSIC_MODES = ("on", "off", "auto")
+
+
+class CommandError(RuntimeError):
+    """A command that cannot do what it was asked.
+
+    `main` turns it into the stderr line and exit status it used to raise itself;
+    a zrb task lets it fail the run.
+    """
 
 
 def headers(**extra: str) -> dict[str, str]:
@@ -73,9 +85,9 @@ def post(message: dict) -> None:
     try:
         urllib.request.urlopen(request, timeout=2).close()
     except OSError as e:
-        sys.exit(
+        raise CommandError(
             f"the face server isn't running on port {PORT} ({e}); start it with: zrb-avatar"
-        )
+        ) from e
 
 
 def window() -> list[str] | None:
@@ -119,9 +131,11 @@ def old_pids() -> list[int]:
     return [int(entry) for entry in listed.split() if entry.isdigit()]
 
 
-def start(args: list[str]) -> None:
+def start(args: list[str]) -> str:
+    """(Re)start the server and open a window on it; what it has to say, a line per note."""
     # Restart the server, so it runs the current code with the current settings.
     # Open windows reconnect and reload by themselves.
+    notes: list[str] = []
     old = old_pids()
     for pid in old:
         os.kill(pid, signal.SIGTERM)
@@ -150,7 +164,7 @@ def start(args: list[str]) -> None:
         query = (
             f"?model={urllib.parse.quote(model.removesuffix('.vrm'))}" if model else ""
         )
-        print(
+        notes.append(
             "no desktop app found; opening a browser (see the README to install the app)"
         )
         time.sleep(0.5)  # let the server bind
@@ -158,10 +172,18 @@ def start(args: list[str]) -> None:
         # for a cookie and redirects, so only this first visit carries it.
         token = f"{'&' if query else '?'}token={urllib.parse.quote(TOKEN)}" if TOKEN else ""
         webbrowser.open(f"http://localhost:{PORT}/{query}{token}")
-    print(f"server log: {LOG}")
+    notes.append(f"server log: {LOG}")
+    return "\n".join(notes)
 
 
-def stop() -> None:
+def serve() -> None:
+    """Run the server in the foreground, until it is stopped."""
+    from zrb_avatar import server
+
+    server.main()
+
+
+def stop() -> str:
     """Stop the server: by the pid it wrote, or by whoever holds the port.
 
     The pid file records when its process began, and that is checked before anything is
@@ -174,26 +196,24 @@ def stop() -> None:
         current = daemon.started_at(pid)
         if expected and current and expected != current:
             PID.unlink(missing_ok=True)
-            print(
+            return (
                 f"refused: pid {pid} is not the server that wrote {PID} -- the pid was "
                 "reused, so nothing was signalled"
             )
-            return
         os.kill(pid, signal.SIGTERM)
         PID.unlink(missing_ok=True)
-        print(f"stopped pid {pid}")
-        return
+        return f"stopped pid {pid}"
     others = [one for one in old_pids() if one != pid]
     if not others:
         PID.unlink(missing_ok=True)
-        print(f"nothing to stop: no server holds port {PORT}")
-        return
+        return f"nothing to stop: no server holds port {PORT}"
     for one in others:
         os.kill(one, signal.SIGTERM)
-    print("stopped " + ", ".join(f"pid {one}" for one in others))
+    return "stopped " + ", ".join(f"pid {one}" for one in others)
 
 
-def status() -> None:
+def status() -> str:
+    """Whether the server is running, and whether it answers."""
     pid = daemon.read_pid(PID)
     if pid is not None and daemon.running(pid):
         said = f"running as pid {pid}, from {PID}"
@@ -202,16 +222,19 @@ def status() -> None:
     else:
         said = f"not running: no pid file ({PID}), so it was started before this file existed"
     reachable = daemon.answering(f"http://127.0.0.1:{PORT}/model", headers=headers())
-    print(f"{said}; {'answering' if reachable else 'not answering'} on port {PORT}")
+    return f"{said}; {'answering' if reachable else 'not answering'} on port {PORT}"
 
 
-def actions(pool: str = "") -> None:
+def actions(pool: str = "") -> str:
+    """The animations by pool, one line each: what it is called, how long, and what it looks like."""
+    lines = []
     for clip in assets.list_clips():
         if not pool or clip["pool"] == pool or clip["pool"].startswith(f"{pool}/"):
             name = f"{clip['pool']}/{clip['name']}"
-            print(
+            lines.append(
                 f"{name:26} {clip['seconds'] if clip['seconds'] is not None else '?':>5} s  {clip['description']}"
             )
+    return "\n".join(lines)
 
 
 def ask(path: str):
@@ -223,31 +246,34 @@ def ask(path: str):
         ) as response:
             return json.loads(response.read())
     except OSError as e:
-        sys.exit(
+        raise CommandError(
             f"the face server isn't running on port {PORT} ({e}); start it with: zrb-avatar"
-        )
+        ) from e
 
 
-def models() -> None:
+def models() -> str:
+    """The models, with the one on screen marked."""
     names, now = ask("models"), ask("model")
     shown = now["showing"] or [
         now["chosen"] or (names or [""])[0]
     ]  # no window open: what the next one shows
-    for name in names:
-        print(f"{'*' if name in shown else ' '} {name}")
+    lines = [f"{'*' if name in shown else ' '} {name}" for name in names]
     if not names:
-        print("no models; see: zrb-avatar dirs")
+        lines.append("no models; see: zrb-avatar dirs")
+    return "\n".join(lines)
 
 
 def model(name: str) -> None:
+    """Switch every open window to *name*, and the ones opened later."""
     name = name.removesuffix(".vrm")
     names = ask("models")
     if name not in names:
-        sys.exit(f"no model {name!r}; models: {', '.join(names) or 'none'}")
+        raise CommandError(f"no model {name!r}; models: {', '.join(names) or 'none'}")
     post({"type": "model", "value": name})
 
 
-def snapshot(file: str) -> None:
+def snapshot(file: str) -> str:
+    """Save the window as the user sees it to *file*, and say where and of what."""
     try:
         with urllib.request.urlopen(
             urllib.request.Request(
@@ -257,31 +283,34 @@ def snapshot(file: str) -> None:
         ) as response:
             image, about = response.read(), response.headers.get("X-Face", "")
     except OSError as e:
-        sys.exit(f"no snapshot: is the server running and a window open? ({e})")
+        raise CommandError(
+            f"no snapshot: is the server running and a window open? ({e})"
+        ) from e
     Path(file).write_bytes(image)
-    print(f"saved {file}  {about}")
+    return f"saved {file}  {about}"
 
 
-def dirs() -> None:
+def dirs() -> str:
+    """Where models and animations are looked up, in search order, and what they hold."""
+    lines: list[str] = []
     for title, folders in (
         ("models", config.MODEL_DIRS),
         ("animations", config.ANIM_DIRS),
     ):
-        print(f"{title} (first match wins):")
+        lines.append(f"{title} (first match wins):")
         for folder in folders:
-            print(f"  {folder}{'' if folder.is_dir() else '  (missing)'}")
-    print("found models:", ", ".join(sorted(assets.list_models())) or "none")
+            lines.append(f"  {folder}{'' if folder.is_dir() else '  (missing)'}")
+    lines.append(f"found models: {', '.join(sorted(assets.list_models())) or 'none'}")
     for pool, names in sorted(assets.list_anims().items()):
-        print(f"found {pool}:", ", ".join(sorted(names)))
+        lines.append(f"found {pool}: {', '.join(sorted(names))}")
+    return "\n".join(lines)
 
 
-def anim(restore: bool) -> None:
+def anim(restore: bool) -> str:
     """What the animation folder holds, or put the shipped clips back into it."""
-    if restore:
-        for note in assets.seed_anims(restore=True):
-            print(note)
-    for line in assets.anim_report():
-        print(line)
+    lines = list(assets.seed_anims(restore=True)) if restore else []
+    lines += assets.anim_report()
+    return "\n".join(lines)
 
 
 def render(pairs: list[str]) -> None:
@@ -296,45 +325,65 @@ def render(pairs: list[str]) -> None:
         try:
             value[name] = float(raw)
         except ValueError:
-            sys.exit(f"zrb-avatar: {pair} is a setting and a number, like sharpness=1")
+            raise CommandError(
+                f"zrb-avatar: {pair} is a setting and a number, like sharpness=1"
+            ) from None
     post({"type": "render", "value": value})
 
 
+def music(mode: str) -> None:
+    """Dance while idle (`on`), stay still (`off`), or follow what the system plays (`auto`)."""
+    if mode not in MUSIC_MODES:
+        raise CommandError(f"music is on, off or auto, not {mode!r}")
+    post({"type": "music", "value": "auto" if mode == "auto" else mode == "on"})
+
+
 def main() -> None:
+    """Run the console command: print what it says, and exit as it asks."""
     args = sys.argv[1:]
     command = args[0] if args else ""
-    if command in ("-h", "--help", "help"):
-        print(__doc__)
-    elif command in ("-V", "--version"):
-        print(installed_version())
-    elif command == "serve":
-        from zrb_avatar import server
+    try:
+        said = _run(command, args)
+    except CommandError as error:
+        sys.exit(str(error))
+    if said:
+        print(said)
 
-        server.main()
+
+def _run(command: str, args: list[str]) -> str | None:
+    """The string *command* says, or None when it only acts.
+
+    A word this program has not got, or a command missing its argument, is refused
+    here: falling through would hand it to `start`, which restarts the face.
+    """
+    if command in ("-h", "--help", "help"):
+        return __doc__
+    elif command in ("-V", "--version"):
+        return installed_version()
+    elif command == "serve":
+        serve()
     elif command == "stop":
-        stop()
+        return stop()
     elif command == "status":
-        status()
+        return status()
     elif command == "action" and len(args) == 2:
         post({"type": "action", "value": args[1]})
-    elif command == "music" and args[1:] in (["on"], ["off"], ["auto"]):
-        post(
-            {"type": "music", "value": "auto" if args[1] == "auto" else args[1] == "on"}
-        )
+    elif command == "music" and len(args) == 2 and args[1] in MUSIC_MODES:
+        music(args[1])
     elif command == "models" and len(args) == 1:
-        models()
+        return models()
     elif command == "model" and len(args) == 2:
         model(args[1])
     elif command == "actions" and len(args) <= 2:
-        actions(args[1] if len(args) == 2 else "")
+        return actions(args[1] if len(args) == 2 else "")
     elif command == "snapshot" and len(args) <= 2:
-        snapshot(args[1] if len(args) == 2 else "zrb-avatar-snapshot.png")
+        return snapshot(args[1] if len(args) == 2 else "zrb-avatar-snapshot.png")
     elif command == "dirs":
-        dirs()
+        return dirs()
     elif command == "render" and len(args) > 1 and all("=" in one for one in args[1:]):
         render(args[1:])
     elif command == "anim" and args[1:] in ([], ["reset"]):
-        anim("reset" in args[1:])
+        return anim("reset" in args[1:])
     elif command == "init-path":
         # The path is gone as a loading mechanism: zrb imports an init module now, and an
         # `export X="...:$(zrb-avatar init-path)"` must capture nothing while the terminal
@@ -356,7 +405,8 @@ def main() -> None:
         sys.stderr.write(__doc__ or "")
         sys.exit(2)
     else:
-        start(args)
+        return start(args)
+    return None
 
 
 if __name__ == "__main__":

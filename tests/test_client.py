@@ -11,14 +11,11 @@ import pytest
 
 zrb = pytest.importorskip("zrb")
 
+from zrb.plugin import HookEvent  # noqa: E402
+
 from zrb_avatar import client as face_client  # noqa: E402
 from zrb_avatar import config  # noqa: E402
 from zrb_avatar.client import MOUTH_STEP, Mouth, loudness  # noqa: E402
-
-try:
-    from zrb.llm.capabilities.hook import HookEvent
-except ImportError:
-    from zrb.llm.hook import HookEvent
 
 
 class _Streamed:

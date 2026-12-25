@@ -265,3 +265,74 @@ def test_switching_hands_free_on_is_reported_at_once(monkeypatch) -> None:
     here["mode"] = "hands_free"
     report = sensing.voice_report(told, 100.0, 101.0)
     assert report is not None and report["mode"] == "hands_free"
+
+
+FACADES = ("zrb.plugin", "zrb.plugin.media", "zrb.plugin.ui")
+# `from zrb import cli` is the stable top level; `read_file` is a general utility zrb does
+# not offer as part of the plugin API.
+ZRB_ALLOWED = {"zrb", "zrb.util.file"}
+AVATAR_COMMANDS = {
+    "action",
+    "actions",
+    "anim",
+    "dirs",
+    "model",
+    "models",
+    "music",
+    "render",
+    "serve",
+    "snapshot",
+    "start",
+    "status",
+    "stop",
+}
+
+
+def _zrb_imports(path: Path) -> list[str]:
+    found: list[str] = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            found.append(node.module)
+        elif isinstance(node, ast.Import):
+            found.extend(alias.name for alias in node.names)
+    return [name for name in found if name == "zrb" or name.startswith("zrb.")]
+
+
+def test_the_zrb_side_imports_only_the_plugin_api() -> None:
+    """A deep `zrb.llm...` path is the compatibility ladder again: `zrb.plugin` is promised."""
+    root = Path(__file__).resolve().parent.parent
+    files = [*sorted((root / "zrb_avatar").rglob("*.py")), root / "zrb_init.py"]
+    offenders = {}
+    for path in files:
+        deep = [
+            name
+            for name in _zrb_imports(path)
+            if name not in ZRB_ALLOWED and not name.startswith("zrb.plugin")
+        ]
+        if deep:
+            offenders[str(path.relative_to(root))] = deep
+    assert not offenders, f"import from zrb.plugin instead: {offenders}"
+
+
+def test_compat_re_exports_only_what_the_facades_promise() -> None:
+    """Every name the package takes from zrb is a facade name, and the same object."""
+    facades = [importlib.import_module(name) for name in FACADES]
+    compat = importlib.import_module("zrb_avatar.zrb_plugin.compat")
+    for name in compat.__all__:
+        promised = [getattr(facade, name) for facade in facades if name in dir(facade)]
+        assert promised, f"{name} is on no zrb.plugin facade"
+        assert any(getattr(compat, name) is value for value in promised), name
+
+
+def test_the_console_commands_are_tasks_under_the_avatar_group() -> None:
+    tasks = importlib.import_module("zrb_avatar.tasks")
+    assert tasks.avatar_group.name == "avatar"
+    assert AVATAR_COMMANDS <= set(tasks.avatar_group.subtasks)
+
+
+def test_a_task_returns_the_string_the_console_command_prints(monkeypatch) -> None:
+    """zrb's runner prints a task's non-None result, so the action hands the text back."""
+    tasks = importlib.import_module("zrb_avatar.tasks")
+    said = "running as pid 4242, from /tmp/server.pid; answering on port 7777"
+    monkeypatch.setattr(tasks.face, "status", lambda: said)
+    assert tasks.avatar_group.subtasks["status"].action(None) == said

@@ -890,6 +890,13 @@ voice and not call `enable_speech` themselves; whichever script calls it last wo
 zrb imports the module now, so it writes the export line for `ZRB_INIT_MODULES` to stderr and
 exits 2, leaving stdout empty.
 
+Every command above is also a zrb task under `avatar`, once `zrb_avatar.zrb_init` is loaded as an
+init module (see Quick start): `zrb avatar status` says what `zrb-avatar status` says, and the
+arguments are named rather than positional — `zrb avatar model --name rem`,
+`zrb avatar action --name Wave`, `zrb avatar actions --pool idle`,
+`zrb avatar snapshot --file me.png`, `zrb avatar render --settings "idle_fps=15 sharpness=2"`.
+A zrb task that cannot run fails the run, where the console command exits with the same message.
+
 ### Files and folders
 
 Models and animations are looked up in folders, in this order; the first file with a given name
