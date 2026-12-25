@@ -4,17 +4,15 @@ Each task calls the same function `zrb-avatar` calls and returns what that funct
 says, so zrb's runner prints it; a command that only acts returns None, and one that
 cannot do what it was asked raises, which fails the run.
 
-The work lives in `zrb_avatar/__main__.py`, beside the command line that shares it:
-`main` prints what these actions return, so the two surfaces cannot drift apart.
+The work lives in `zrb_avatar/commands.py`, beside the console script that shares it:
+`zrb_avatar/__main__.py` prints what these actions return, so the two surfaces cannot
+drift apart. Loading this module goes through `zrb_avatar/zrb_init.py`, which has
+already checked the plugin API, so the version check is not repeated here.
 """
 
-from zrb.plugin import require_plugin_api
+from zrb import AnyContext, Group, StrInput, cli, make_task
 
-require_plugin_api(1, 0, plugin="zrb-avatar")
-
-from zrb import AnyContext, Group, StrInput, cli, make_task  # noqa: E402
-
-from zrb_avatar import __main__ as face  # noqa: E402
+from zrb_avatar import commands
 
 avatar_group = cli.add_group(
     Group("avatar", description="The face window and the server behind it")
@@ -34,7 +32,7 @@ avatar_group = cli.add_group(
     ),
 )
 def avatar_start(ctx: AnyContext) -> str:
-    return face.start([ctx.input.model] if ctx.input.model else [])
+    return commands.start([ctx.input.model] if ctx.input.model else [])
 
 
 @make_task(
@@ -44,7 +42,7 @@ def avatar_start(ctx: AnyContext) -> str:
     retries=0,
 )
 def avatar_serve(_: AnyContext) -> None:
-    face.serve()
+    commands.serve()
 
 
 @make_task(
@@ -54,7 +52,7 @@ def avatar_serve(_: AnyContext) -> None:
     retries=0,
 )
 def avatar_stop(_: AnyContext) -> str:
-    return face.stop()
+    return commands.stop()
 
 
 @make_task(
@@ -64,7 +62,7 @@ def avatar_stop(_: AnyContext) -> str:
     retries=0,
 )
 def avatar_status(_: AnyContext) -> str:
-    return face.status()
+    return commands.status()
 
 
 @make_task(
@@ -75,7 +73,7 @@ def avatar_status(_: AnyContext) -> str:
     input=StrInput(name="name", description="The clip, as `zrb avatar actions` lists it"),
 )
 def avatar_action(ctx: AnyContext) -> None:
-    face.post({"type": "action", "value": ctx.input.name})
+    commands.post({"type": "action", "value": ctx.input.name})
 
 
 @make_task(
@@ -91,7 +89,7 @@ def avatar_action(ctx: AnyContext) -> None:
     ),
 )
 def avatar_music(ctx: AnyContext) -> None:
-    face.music(ctx.input.mode)
+    commands.music(ctx.input.mode)
 
 
 @make_task(
@@ -101,7 +99,7 @@ def avatar_music(ctx: AnyContext) -> None:
     retries=0,
 )
 def avatar_models(_: AnyContext) -> str:
-    return face.models()
+    return commands.models()
 
 
 @make_task(
@@ -112,7 +110,7 @@ def avatar_models(_: AnyContext) -> str:
     input=StrInput(name="name", description="The model, as `zrb avatar models` lists it"),
 )
 def avatar_model(ctx: AnyContext) -> None:
-    face.model(ctx.input.name)
+    commands.model(ctx.input.name)
 
 
 @make_task(
@@ -129,7 +127,7 @@ def avatar_model(ctx: AnyContext) -> None:
 )
 def avatar_actions(ctx: AnyContext) -> str | None:
     # A pool holding no clip says nothing, and zrb prints nothing at all for None.
-    return face.actions(ctx.input.pool) or None
+    return commands.actions(ctx.input.pool) or None
 
 
 @make_task(
@@ -145,7 +143,7 @@ def avatar_actions(ctx: AnyContext) -> str | None:
     ),
 )
 def avatar_snapshot(ctx: AnyContext) -> str:
-    return face.snapshot(ctx.input.file)
+    return commands.snapshot(ctx.input.file)
 
 
 @make_task(
@@ -155,7 +153,7 @@ def avatar_snapshot(ctx: AnyContext) -> str:
     retries=0,
 )
 def avatar_dirs(_: AnyContext) -> str:
-    return face.dirs()
+    return commands.dirs()
 
 
 @make_task(
@@ -171,7 +169,7 @@ def avatar_dirs(_: AnyContext) -> str:
     ),
 )
 def avatar_render(ctx: AnyContext) -> None:
-    face.render(ctx.input.settings.split())
+    commands.render(ctx.input.settings.split())
 
 
 @make_task(
@@ -187,4 +185,4 @@ def avatar_render(ctx: AnyContext) -> None:
     ),
 )
 def avatar_anim(ctx: AnyContext) -> str:
-    return face.anim(ctx.input.reset.strip().lower() == "reset")
+    return commands.anim(ctx.input.reset.strip().lower() == "reset")

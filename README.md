@@ -982,7 +982,8 @@ to zrb and the window connects to it.
 | `zrb_avatar/js/pose.js`, `pose_vocab.js`, `pose_math.js` | Her body moved by zrb (`AvatarPose`): gesture/joint vocabulary (`pose_vocab.js`), pure clamping/spring math (`pose_math.js`), and the 2-bone IK / head-collision solver (`pose.js`). |
 | `zrb_avatar/js/blush.js` | Her blush, placed from where her blink and mouth move her face. |
 | `zrb_avatar/js/framing.js` | The camera, and the app window's size: measures every clip's reach once, then frames it from any angle. |
-| `zrb_avatar/__main__.py` & `daemon.py` | The `zrb-avatar` command and background daemon management. |
+| `zrb_avatar/commands.py` & `daemon.py` | What each `zrb-avatar` command does (the functions, and the error they raise), and background daemon management. |
+| `zrb_avatar/__main__.py` & `tasks.py` | How it is reached: `__main__.py` is the console script (argv, printed text, exit codes) and `tasks.py` makes the same commands `zrb avatar` tasks. |
 | `zrb_avatar/anim/` | The animations that ship with the package (`.vrma` files, by pool). |
 | `app/` | The desktop window: an Electron shell (`main.js`) that shows the page see-through and always on top; `preload.js` lets that page size the window, and nothing else. |
 | `tests/` | Modular `pytest` test suite (Python backend, HTTP/SSE, auth, CLI, daemon, zrb plugin, CI guards) and `tests/js/` Node.js unit tests. |

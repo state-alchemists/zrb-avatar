@@ -334,5 +334,5 @@ def test_a_task_returns_the_string_the_console_command_prints(monkeypatch) -> No
     """zrb's runner prints a task's non-None result, so the action hands the text back."""
     tasks = importlib.import_module("zrb_avatar.tasks")
     said = "running as pid 4242, from /tmp/server.pid; answering on port 7777"
-    monkeypatch.setattr(tasks.face, "status", lambda: said)
+    monkeypatch.setattr(tasks.commands, "status", lambda: said)
     assert tasks.avatar_group.subtasks["status"].action(None) == said

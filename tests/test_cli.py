@@ -9,12 +9,13 @@ import sys
 from unittest import mock
 
 from zrb_avatar import __main__ as cli
+from zrb_avatar import commands
 
 
-def run_cli(argv: list[str], start=cli.start) -> tuple[str, str, int]:
+def run_cli(argv: list[str], start=commands.start) -> tuple[str, str, int]:
     out, err = io.StringIO(), io.StringIO()
     code = 0
-    with mock.patch.object(cli, "start", start):
+    with mock.patch.object(commands, "start", start):
         with mock.patch.object(sys, "argv", ["zrb-avatar", *argv]):
             try:
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -92,13 +93,13 @@ def test_window_honours_custom_env_prefix(monkeypatch) -> None:
     monkeypatch.setenv("_ZRB_ENV_PREFIX", "ACME")
     monkeypatch.delenv("ZRB_AVATAR_APP", raising=False)
     monkeypatch.setenv("ACME_AVATAR_APP", "/opt/acme-avatar")
-    assert cli.window() == ["/opt/acme-avatar"]
+    assert commands.window() == ["/opt/acme-avatar"]
 
 
 def test_a_command_prints_what_its_function_returns() -> None:
     """The work is in the function; `main` prints the string it comes back with."""
     out = io.StringIO()
-    with mock.patch.object(cli, "status", lambda: "running as pid 4242"):
+    with mock.patch.object(commands, "status", lambda: "running as pid 4242"):
         with mock.patch.object(sys, "argv", ["zrb-avatar", "status"]):
             with contextlib.redirect_stdout(out):
                 cli.main()
@@ -106,7 +107,7 @@ def test_a_command_prints_what_its_function_returns() -> None:
 
     # A command with nothing to say (a pool holding no clip) prints no line at all.
     out = io.StringIO()
-    with mock.patch.object(cli, "actions", lambda pool: ""):
+    with mock.patch.object(commands, "actions", lambda pool: ""):
         with mock.patch.object(sys, "argv", ["zrb-avatar", "actions"]):
             with contextlib.redirect_stdout(out):
                 cli.main()
@@ -117,10 +118,10 @@ def test_a_command_that_cannot_run_exits_with_its_message() -> None:
     """The functions raise; `main` turns that into the stderr line and exit it always had."""
 
     def refuse(_: dict) -> None:
-        raise cli.CommandError("the face server isn't running on port 7777")
+        raise commands.CommandError("the face server isn't running on port 7777")
 
     out, err, code = io.StringIO(), io.StringIO(), None
-    with mock.patch.object(cli, "post", refuse):
+    with mock.patch.object(commands, "post", refuse):
         with mock.patch.object(sys, "argv", ["zrb-avatar", "action", "wave"]):
             try:
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
