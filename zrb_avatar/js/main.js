@@ -29,8 +29,25 @@ import { createSpeechHold } from './speech_hold.js';
 // state -> glow colour
 const LOOK = { idle: '#33ccff88', thinking: '#a6f', tool: '#3f9', attention: '#f46', permission: '#f22', speaking: '#6ef' };
 const params = new URLSearchParams(location.search);
-const FIXED_FPS = Number(params.get('fps')) || 0;
-const IDLE_FPS = 30, ACTIVE_FPS = 60;
+// How the server says to draw her, written into this page's meta by face/http.py. A value in the
+// URL still wins, so one window can be tried lighter than the rest of the machine.
+const RENDER = (() => {
+  try {
+    return JSON.parse(document.querySelector('meta[name="face-render"]')?.content || '{}');
+  } catch {
+    return {};
+  }
+})();
+const setting = (name, fallback) => {
+  const asked = params.get(name) ?? RENDER[name];
+  if (asked === undefined || asked === null || asked === '') return fallback;
+  const value = Number(asked);
+  return Number.isFinite(value) ? value : fallback;
+};
+const FIXED_FPS = Number(params.get('fps')) || 0; // a URL-only pin, for trying one window lighter
+const IDLE_FPS = setting('idle_fps', 30);
+const ACTIVE_FPS = setting('active_fps', 60);
+const SHARPNESS = Math.max(1, Math.min(3, setting('sharpness', 2) || 2));
 if (params.has('app')) document.documentElement.classList.add('app');
 const statusEl = document.getElementById('status');
 let frame = () => {};
@@ -95,7 +112,7 @@ function freeHeight() {
 }
 
 function resize() {
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, SHARPNESS));
   renderer.setSize(innerWidth, freeHeight());
   frame();
 }

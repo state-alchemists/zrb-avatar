@@ -85,11 +85,14 @@ from zrb_avatar.face.settings import (
     choose_autonomy,
     choose_model,
     choose_music,
+    choose_render,
     chosen_model,
     load_autonomy,
     load_model,
+    load_render,
     macos_media,
     music_state,
+    render_state,
     set_music,
     showing,
     watch_macos_music,
@@ -124,6 +127,7 @@ _STATE_NAMES = (
     "MODEL_DIRS",
     "MODEL_FILE",
     "REFLEX",
+    "RENDER_FILE",
     "TEMPLATE_FILE",
     "TOKEN",
     "TRANSCRIPT_CALLS_PER_TURN",
@@ -174,6 +178,7 @@ __all__ = [  # pyright: ignore[reportUnsupportedDunderAll]
     "choose_autonomy",
     "choose_model",
     "choose_music",
+    "choose_render",
     "choice_answer",
     "chosen_model",
     "clip_info",
@@ -185,6 +190,7 @@ __all__ = [  # pyright: ignore[reportUnsupportedDunderAll]
     "forget_page_cameras",
     "load_autonomy",
     "load_model",
+    "load_render",
     "macos_media",
     "main",
     "model_notes",
@@ -196,6 +202,7 @@ __all__ = [  # pyright: ignore[reportUnsupportedDunderAll]
     "playable",
     "posed_report",
     "remember_posed",
+    "render_state",
     "seed_anims",
     "serve",
     "set_music",
@@ -216,6 +223,7 @@ __all__ = [  # pyright: ignore[reportUnsupportedDunderAll]
 def serve(host: str, port: int) -> ThreadingHTTPServer:
     load_autonomy()
     load_model()
+    load_render()
     try:
         notes = seed_anims()
     except OSError as e:

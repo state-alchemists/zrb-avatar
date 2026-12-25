@@ -42,6 +42,7 @@ def reset_server_state(tmp_path: Path) -> None:
     server.TEMPLATE_FILE = server.ANIM_HOME / ".template.json"
     server.ANIM_DIRS = [user_anim, server.HERE / "anim"]
     server.AUTONOMY_FILE = tmp_path / "autonomy.json"
+    server.RENDER_FILE = tmp_path / "render.json"
     server.MODEL_FILE = tmp_path / "model"
     server.TOKEN = ""
     server.REFLEX = False
@@ -57,6 +58,7 @@ def reset_server_state(tmp_path: Path) -> None:
         state.autonomy.update(server.AUTONOMY_DEFAULTS)
         state.autonomy_for.clear()
         state.model["value"] = None
+        state.render["value"].clear()
         state.voice.update({"remote": False, "name": "", "mode": "", "talk": "", "said": None})
         state.speaker["said"] = None
     with state.music_lock:

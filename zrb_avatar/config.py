@@ -61,6 +61,7 @@ ICON_FILES = {f"/icon-{size}.png": HERE / f"icon-{size}.png" for size in (192, 5
 
 AUTONOMY_FILE = HOME / "autonomy.json"
 MODEL_FILE = HOME / "model"
+RENDER_FILE = HOME / "render.json"
 ANIM_HOME = HOME / "anim"
 TEMPLATE_FILE = ANIM_HOME / ".template.json"
 SHIPPED_ANIMS = HERE / "anim"

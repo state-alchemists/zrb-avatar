@@ -1,4 +1,4 @@
-"""Preferences she keeps between runs: music, autonomy switches, and the model."""
+"""Preferences she keeps between runs: music, autonomy switches, the model, and how she draws."""
 
 from __future__ import annotations
 
@@ -182,3 +182,80 @@ def showing() -> dict:
     with state.lock:
         shown = sorted(set(state.showing.values()))
     return {"chosen": chosen_model(), "showing": shown}
+
+
+# How often the page draws her and how sharply, with the range each value may take. Two frame rates
+# rather than one because the two halves of her day are not worth the same: `idle_fps` covers the
+# breathing she does on her own, `active_fps` covers speech, gestures and poses, where a low rate
+# reads as stepping. `sharpness` caps the device pixel ratio the renderer draws at, so 1 on a retina
+# display paints a quarter of the pixels and 2 is what it has always done.
+RENDER_DEFAULTS = {"idle_fps": 30, "active_fps": 60, "sharpness": 2}
+RENDER_RANGES = {"idle_fps": (1, 240), "active_fps": (1, 240), "sharpness": (1, 3)}
+
+
+def render_state() -> dict:
+    """What GET /render answers: every render setting, its default included."""
+    with state.lock:
+        return {**RENDER_DEFAULTS, **state.render["value"]}
+
+
+def choose_render(value) -> None:
+    """Take render settings and remember them. A page picks them up from its meta on load."""
+    if not isinstance(value, dict) or not value:
+        raise ValueError(
+            f"render takes an object of {' or '.join(RENDER_DEFAULTS)}, at least one"
+        )
+    unknown = sorted(set(value) - set(RENDER_DEFAULTS))
+    if unknown:
+        raise ValueError(f"no such render setting: {', '.join(unknown)}")
+    cleaned = {}
+    for name, one in value.items():
+        low, high = RENDER_RANGES[name]
+        if (
+            isinstance(one, bool)
+            or not isinstance(one, (int, float))
+            or not low <= one <= high
+        ):
+            raise ValueError(f"{name} is a number from {low} to {high}")
+        cleaned[name] = float(one) if name == "sharpness" else int(one)
+    with state.render_lock:
+        with state.lock:
+            before = dict(state.render["value"])
+            state.render["value"].update(cleaned)
+            saved = {
+                name: one
+                for name, one in state.render["value"].items()
+                if one != RENDER_DEFAULTS[name]
+            }
+        try:
+            if saved:
+                state.RENDER_FILE.parent.mkdir(parents=True, exist_ok=True)
+                half = state.RENDER_FILE.with_name(state.RENDER_FILE.name + ".new")
+                half.write_text(json.dumps(saved), encoding="utf-8")
+                half.replace(state.RENDER_FILE)
+            else:
+                state.RENDER_FILE.unlink(missing_ok=True)
+        except OSError as e:
+            with state.lock:
+                state.render["value"].clear()
+                state.render["value"].update(before)
+            raise ValueError(f"could not remember that ({e}): nothing changed") from e
+
+
+def load_render() -> None:
+    """Read the render settings at start. Missing, unreadable, or out of range: keep defaults."""
+    try:
+        saved = json.loads(state.RENDER_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(saved, dict):
+        return
+    with state.lock:
+        for name, one in saved.items():
+            low, high = RENDER_RANGES.get(name, (0, -1))
+            if not isinstance(one, bool) and isinstance(one, (int, float)):
+                if low <= one <= high:
+                    state.render["value"][name] = (
+                        float(one) if name == "sharpness" else int(one)
+                    )
+

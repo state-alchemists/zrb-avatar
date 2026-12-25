@@ -920,11 +920,12 @@ into `~/.zrb/avatar/anim`**, so the folder you can edit is the folder that plays
 
 ### In the code
 
-Constants with no setting of their own; edit the file to change them.
+Constants and how each is overridden; edit the file only when no setting names it.
 
 | File | Constant | Value | What it does |
 | --- | --- | --- | --- |
-| `js/main.js` | `IDLE_FPS` / `ACTIVE_FPS` | 30 / 60 (`?fps=` fixes one) | Frames drawn per second; 60 while she speaks, acts or changes a pose, where motion is visible, and 30 while idling. |
+| `js/main.js` | `IDLE_FPS` / `ACTIVE_FPS` | 30 / 60 (`zrb-avatar render idle_fps=N active_fps=N`) | Frames drawn per second. The active rate covers speech, gestures and pose changes, where a low one reads as stepping; the idle rate covers the breathing she does on her own, where it does not. |
+| `js/main.js` | `SHARPNESS` | 2 (`zrb-avatar render sharpness=N`) | The pixel-ratio cap she is drawn at, 1 to 3. On a retina display 1 paints a quarter of the pixels and keeps the motion untouched, so it is the cheap way to leave her on screen on a busy machine. |
 | `js/main.js` | `LOOK` | cyan, violet, green, red, bright cyan | The glow colour per state. |
 | `js/framing.js` | default size | 60% of the screen | How big the app window starts, before zooming. |
 | `js/expression.js` | blinking | every 2–6 s, 0.12 s long | How often and how long she blinks. |
