@@ -9,6 +9,9 @@ zrb-avatar action <name>     play anim/actions/<name> once; <pool>/<name> plays 
 zrb-avatar actions [pool]    list the animations by pool (or one pool), with what each looks like
 zrb-avatar snapshot [file]   save the window as the user sees it (zrb-avatar-snapshot.png)
 zrb-avatar music on|off|auto dance (anim/dance) while idle, or follow the system again
+zrb-avatar render idle_fps=15 [active_fps=30]  how the page draws her: reload (or `zrb-avatar`)
+                                        applies it; idle_fps is while she is still, active_fps
+                                        while she speaks or acts, sharpness 1..3 the pixel-ratio cap
 zrb-avatar models            list the models (avatars), marking the one showing (*)
 zrb-avatar model <name>      switch every open window to <name>.vrm, and remember it for the next start
 zrb-avatar dirs              where models and animations are looked up
@@ -281,6 +284,22 @@ def anim(restore: bool) -> None:
         print(line)
 
 
+def render(pairs: list[str]) -> None:
+    """`zrb-avatar render idle_fps=15 active_fps=30`: how the page draws her.
+
+    The server remembers it in `render.json` and writes it into the page it serves, so a reload —
+    or the restart `zrb-avatar` does on its own — is what applies it.
+    """
+    value = {}
+    for pair in pairs:
+        name, _, raw = pair.partition("=")
+        try:
+            value[name] = float(raw)
+        except ValueError:
+            sys.exit(f"zrb-avatar: {pair} is a setting and a number, like sharpness=1")
+    post({"type": "render", "value": value})
+
+
 def main() -> None:
     args = sys.argv[1:]
     command = args[0] if args else ""
@@ -312,6 +331,8 @@ def main() -> None:
         snapshot(args[1] if len(args) == 2 else "zrb-avatar-snapshot.png")
     elif command == "dirs":
         dirs()
+    elif command == "render" and len(args) > 1 and all("=" in one for one in args[1:]):
+        render(args[1:])
     elif command == "anim" and args[1:] in ([], ["reset"]):
         anim("reset" in args[1:])
     elif command == "init-path":
@@ -325,7 +346,7 @@ def main() -> None:
             f'  export {variable}="${{{variable}:+${variable},}}zrb_avatar.zrb_init"\n'
         )
         sys.exit(2)
-    elif command in ("action", "music", "model", "models", "anim"):
+    elif command in ("action", "music", "model", "models", "anim", "render"):
         sys.exit(__doc__)
     elif command.startswith("-"):
         # An option this program has not got. Falling through would hand it to `start` as

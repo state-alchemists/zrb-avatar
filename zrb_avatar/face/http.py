@@ -33,6 +33,23 @@ from zrb_avatar.http_utils import (
 )
 
 
+RENDER_TAG = '<meta name="face-render" content="">'
+
+
+def _face_page() -> bytes:
+    """The page, with how to draw her written into it.
+
+    A meta tag rather than a query parameter: the window's URL is built by the Electron app, so the
+    server is the only one that can say this without the app having to know the setting exists. A
+    page opened some other way keeps the renderer's own defaults.
+    """
+    html = (HERE / "face.html").read_text(encoding="utf-8")
+    tag = '<meta name="face-render" content=\'%s\'>' % json.dumps(
+        settings.render_state(), separators=(",", ":")
+    )
+    return html.replace(RENDER_TAG, tag, 1).encode("utf-8")
+
+
 def _resolve_static_file(path: str) -> tuple[Path | None, str]:
     """Resolve an allowed static route (JS, VRM, notes JSON, or VRMA) without path traversal."""
     parts = path[1:].split("/")
@@ -129,9 +146,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/frame/devices":
             return self._send_json({"devices": capture.page_cameras()})
         if path == "/":
-            return self._send(
-                (HERE / "face.html").read_bytes(), "text/html; charset=utf-8"
-            )
+            return self._send(_face_page(), "text/html; charset=utf-8")
+        if path == "/render":
+            return self._send_json(settings.render_state())
         if path == "/manifest.webmanifest":
             return self._send(MANIFEST_FILE.read_bytes(), "application/manifest+json")
         if path in ICON_FILES:
@@ -304,6 +321,10 @@ class Handler(BaseHTTPRequestHandler):
             if kind == "model":
                 return self._handle_checked_event(
                     settings.choose_model, event.get("value")
+                )
+            if kind == "render":
+                return self._handle_checked_event(
+                    settings.choose_render, event.get("value")
                 )
             if kind == "voice":
                 state.voice["remote"] = bool(event.get("remote"))

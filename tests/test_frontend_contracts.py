@@ -111,6 +111,12 @@ def test_face_html_dom_contract() -> None:
     assert re.search(r"desktop\.watch\([^)]*#choice\b", main_js)
 
 
+def test_the_page_reads_every_render_setting_the_server_writes() -> None:
+    main_js = (JS_DIR / "main.js").read_text(encoding="utf-8")
+    for name in ("idle_fps", "active_fps", "sharpness"):
+        assert f"setting('{name}'" in main_js, name
+
+
 def test_tools_cli_help_and_all_js_syntax_with_node() -> None:
     help_run = subprocess.run(
         [sys.executable, str(TOOLS_DIR / "gltf2vrma.py"), "--help"],

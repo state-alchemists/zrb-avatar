@@ -89,6 +89,38 @@ def test_model_persistence_and_replay(live_server) -> None:
         conn.close()
 
 
+def test_render_settings_persist_and_refuse_what_cannot_be_drawn(live_server) -> None:
+    assert server.render_state() == {"idle_fps": 30, "active_fps": 60, "sharpness": 2}
+    assert live_server.post(
+        "/event", '{"type":"render","value":{"idle_fps":15,"active_fps":30}}'
+    )[0] == 204
+    assert server.render_state()["idle_fps"] == 15
+    assert json.loads(server.RENDER_FILE.read_text(encoding="utf-8")) == {
+        "idle_fps": 15,
+        "active_fps": 30,
+    }
+
+    # The page is served the rates it has to draw with, in the meta it reads on load.
+    page = live_server.get("/")[1].decode("utf-8")
+    assert '"idle_fps":15' in page and '"active_fps":30' in page
+
+    # A value set back to its default leaves the file rather than joining it.
+    assert live_server.post("/event", '{"type":"render","value":{"idle_fps":30}}')[0] == 204
+    assert json.loads(server.RENDER_FILE.read_text(encoding="utf-8")) == {"active_fps": 30}
+
+    for bad in (
+        {"idle_fps": 0},
+        {"active_fps": 500},
+        {"sharpness": 9},
+        {"sharpness": "sharp"},
+        {"nope": 1},
+        {},
+    ):
+        assert live_server.post(
+            "/event", json.dumps({"type": "render", "value": bad})
+        )[0] == 400
+
+
 def test_autonomy_persistence_timed_override_and_reflex(live_server) -> None:
     assert server.autonomy_state() == server.AUTONOMY_DEFAULTS
     assert live_server.post("/event", '{"type":"autonomy","value":{"dance":true}}')[0] == 204

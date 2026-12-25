@@ -2,7 +2,7 @@
 
 Lock ordering (left is always taken before right):
 
-    music_lock, autonomy_lock, model_lock -> lock -> choice_lock
+    music_lock, autonomy_lock, model_lock, render_lock -> lock -> choice_lock
 
 `view_lock` is independent and is released before it takes `lock`. The paths and
 the token live here because tests and deployments override them at runtime.
@@ -24,6 +24,7 @@ ANIM_HOME = config.ANIM_HOME
 ANIM_DIRS = config.ANIM_DIRS
 TEMPLATE_FILE = config.TEMPLATE_FILE
 AUTONOMY_FILE = config.AUTONOMY_FILE
+RENDER_FILE = config.RENDER_FILE
 TRANSCRIPT_TURNS = config.TRANSCRIPT_TURNS
 TRANSCRIPT_CALLS_PER_TURN = config.TRANSCRIPT_CALLS_PER_TURN
 TOKEN = config.TOKEN
@@ -34,6 +35,7 @@ lock = threading.Lock()
 music_lock = threading.Lock()
 autonomy_lock = threading.Lock()
 model_lock = threading.Lock()
+render_lock = threading.Lock()
 view_lock = threading.Lock()
 choice_lock = threading.Lock()
 
@@ -42,6 +44,11 @@ system: dict = {"playing": False}
 music_choice: bool | None = None
 
 model: dict = {"type": "model", "value": None}
+
+# How often the page draws her: frames a second while she idles, while she speaks or acts, and the
+# pixel-ratio cap she is drawn at. Empty means every value is its default, which is also what an
+# untouched install holds.
+render: dict = {"type": "render", "value": {}}
 showing: dict[queue.Queue, str] = {}
 page_ids: dict[queue.Queue, str] = {}
 
