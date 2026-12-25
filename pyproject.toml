@@ -15,7 +15,8 @@ requires-python = ">=3.10"
 dependencies = []  # the server and the CLI are stdlib only; zrb_init.py runs inside zrb
 
 [project.optional-dependencies]
-zrb = ["zrb"]
+# 4.21.0 is the first release with zrb.plugin, which zrb_plugin/compat.py now imports.
+zrb = ["zrb>=4.21.0"]
 dev = [
   "flake8>=7.0",
   "pyright>=1.1.380",
