@@ -32,7 +32,6 @@ from zrb_avatar.http_utils import (
     status_reason as _status_reason,
 )
 
-
 RENDER_TAG = '<meta name="face-render" content="">'
 
 
@@ -44,9 +43,8 @@ def _face_page() -> bytes:
     page opened some other way keeps the renderer's own defaults.
     """
     html = (HERE / "face.html").read_text(encoding="utf-8")
-    tag = '<meta name="face-render" content=\'%s\'>' % json.dumps(
-        settings.render_state(), separators=(",", ":")
-    )
+    drawn = json.dumps(settings.render_state(), separators=(",", ":"))
+    tag = f'<meta name="face-render" content=\'{drawn}\'>'
     return html.replace(RENDER_TAG, tag, 1).encode("utf-8")
 
 
