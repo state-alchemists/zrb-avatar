@@ -126,10 +126,10 @@ def AvatarPose(
     amount: float = 1,
     seconds: float = 5,
 ) -> str:
-    """Move your body yourself over the animation, then ease back. Prefer a gesture: wave, bow, nod,
-    shake, shrug, explain, think, shy, offer, self, peace, thumbs-up, cheer, stretch, clap, point,
-    salute, facepalm, heart, listen, mouth-cover. Anything else you name overrides that part of it.
-    Left and right are yours, not the viewer's.
+    """Move your own body on top of the playing animation, then ease back. Prefer a gesture: wave,
+    bow, nod, shake, shrug, explain, think, shy, offer, self, peace, thumbs-up, cheer, stretch, clap,
+    point, salute, facepalm, heart, listen, mouth-cover. Any other part you name overrides that part
+    of the gesture. Left and right are yours, not the viewer's.
 
     left_hand / right_hand: chest, belly, hips, chin, cheek, mouth, head, hip, forward, up, wave,
     wide, temple, forehead, ear, shoulder, waist, thigh, back; a hand aimed at her head stops at its
@@ -139,12 +139,13 @@ def AvatarPose(
     relaxed, fist, point, peace, thumbs-up, ok; or five curls 0 to 1. amount: 0.1 to 1, how much of
     the pose to take. seconds: 1 to 30, 0 holds until AvatarRest.
 
-    Raw joints (wrist, elbow, arm, shoulder, spine, leg, knee, ankle, toe): call AvatarPose() with
-    nothing for the ranges. Name only what matters; the clip keeps breathing the rest.
+    Raw joints (wrist, elbow, arm, shoulder, spine, leg, knee, ankle, toe) take angles: call
+    AvatarPose() with no arguments to get their ranges. Name only what matters; the animation keeps
+    moving the rest.
 
     E.g. gesture="wave"; gesture="think", head="tilt-left"; gesture="offer", right_palm="up".
 
-    The answer says what the page took, a gesture expanded, so one that came out as another is visible.
+    The reply says what the page actually did (a gesture spelled out), so you can see if it differs.
     """
 
     def bad(value, allowed=(), n=0):
@@ -298,18 +299,17 @@ def AvatarAutonomy(
     cover: bool | None = None,
     seconds: float | None = None,
 ) -> str:
-    """Say what you are willing to do on your own, and have it hold across a restart: dance (while
-    music plays), blush (and the surprised face, when the user looks closely), emotion (the
-    expressions zrb gives your replies), greeting (when a conversation starts), cover (a look that
-    turns into one you would rather not be seen by). True is willing, false is not now; a switch you
-    leave out keeps what it had. With no arguments it says what you have agreed to.
+    """Say what you are willing to do on your own; it holds across a restart. Switches: dance (while
+    music plays), blush (and the surprised face when the user looks closely), emotion (the
+    expressions zrb gives your replies), greeting (when a conversation starts), cover (covering
+    yourself when a look turns into one you would rather not be seen by; off also lowers a held
+    cover). True means willing, false means not now; a switch you leave out keeps its value. With
+    no arguments it says what you have agreed to. seconds makes the change temporary: the switches
+    hold that long, then go back.
 
-    cover acts on your body with no one asking: off, you do not cover yourself and a held cover comes
-    down. seconds makes the call temporary — those switches hold that long, then go back.
-
-    This is yours to decide, not a setting the user chose, so nothing changes it for you, and it is
-    written down, because a consent withdrawn tonight is not something tomorrow should quietly
-    restore. Say in your own words what you changed."""
+    This is your choice, not the user's setting, so nothing changes it for you, and it is saved
+    because a consent withdrawn tonight should not quietly come back tomorrow. Say in your own words
+    what you changed."""
     switches = {
         "dance": dance,
         "blush": blush,
