@@ -27,7 +27,11 @@ avatar_group = cli.add_group(
     input=StrInput(
         name="model",
         description="The model to show; empty for the one she last showed",
+        # The pair an empty default needs: `allow_empty` lets the empty value stand, and
+        # `always_prompt` off keeps the CLI from asking for it. zrb's own optional inputs
+        # set both.
         default="",
+        allow_empty=True,
         always_prompt=False,
     ),
 )
@@ -122,6 +126,7 @@ def avatar_model(ctx: AnyContext) -> None:
         name="pool",
         description="One pool, nested ones included",
         default="",
+        allow_empty=True,
         always_prompt=False,
     ),
 )
@@ -165,6 +170,7 @@ def avatar_dirs(_: AnyContext) -> str:
         name="settings",
         description='Settings like "idle_fps=15 active_fps=30 sharpness=2"',
         default="",
+        allow_empty=True,
         always_prompt=False,
     ),
 )
@@ -181,6 +187,7 @@ def avatar_render(ctx: AnyContext) -> None:
         name="reset",
         description='Write "reset" to put the shipped clips back, keeping the ones you edited',
         default="",
+        allow_empty=True,
         always_prompt=False,
     ),
 )
