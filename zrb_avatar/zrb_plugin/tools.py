@@ -5,6 +5,9 @@ from __future__ import annotations
 import asyncio
 import os
 import time
+from typing import Annotated
+
+from pydantic import Field
 
 from zrb_avatar import assets, client
 from zrb_avatar.zrb_plugin.compat import BinaryContent, create_image_tool_return
@@ -73,7 +76,14 @@ def AvatarListActions() -> str:
     return "\n".join(lines)
 
 
-def AvatarAction(name: str) -> str:
+def AvatarAction(
+    name: Annotated[
+        str,
+        Field(
+            description="Animation to play once, by a name AvatarListActions lists: an action by its short name (wave, greetings/hi), any other clip by pool/name (thinking/idea)."
+        ),
+    ],
+) -> str:
     """Play a body animation once, as a gesture alongside your words (a wave, a nod, a thumbs-up, a
     laugh), then you go back to what you were doing. Sparingly, when it fits the moment;
     AvatarListActions has them all, with what each looks like.
@@ -95,53 +105,193 @@ def _to_camel(name: str) -> str:
 
 
 def AvatarPose(
-    gesture: str = "",
-    left_hand: str = "",
-    right_hand: str = "",
-    head: str | list[float] = "",
-    body: str = "",
-    left_fingers: str | list[float] = "",
-    right_fingers: str | list[float] = "",
-    left_palm: str = "",
-    right_palm: str = "",
-    left_wrist: Angles = None,
-    right_wrist: Angles = None,
-    left_elbow: float | None = None,
-    right_elbow: float | None = None,
-    left_arm: Angles = None,
-    right_arm: Angles = None,
-    left_shoulder: float | None = None,
-    right_shoulder: float | None = None,
-    spine: Angles = None,
-    chest: Angles = None,
-    neck: Angles = None,
-    left_leg: Angles = None,
-    right_leg: Angles = None,
-    left_knee: float | None = None,
-    right_knee: float | None = None,
-    left_ankle: float | None = None,
-    right_ankle: float | None = None,
-    left_toe: float | None = None,
-    right_toe: float | None = None,
-    amount: float = 1,
-    seconds: float = 5,
+    gesture: Annotated[
+        str,
+        Field(
+            description="Gesture preset: wave, bow, nod, shake, shrug, explain, think, shy, offer, self, peace, thumbs-up, cheer, stretch, clap, point, salute, facepalm, heart, listen, mouth-cover; empty for no gesture, and any field you name overrides that part of it."
+        ),
+    ] = "",
+    left_hand: Annotated[
+        str,
+        Field(
+            description="Left hand target: chest, belly, hips, chin, cheek, mouth, head, hip, forward, up, wave, wide, temple, forehead, ear, shoulder, waist, thigh, back; a hand aimed at her head stops at its surface; empty leaves it to the animation."
+        ),
+    ] = "",
+    right_hand: Annotated[
+        str,
+        Field(
+            description="Right hand target: chest, belly, hips, chin, cheek, mouth, head, hip, forward, up, wave, wide, temple, forehead, ear, shoulder, waist, thigh, back; a hand aimed at her head stops at its surface; empty leaves it to the animation."
+        ),
+    ] = "",
+    head: Annotated[
+        str | list[float],
+        Field(
+            description="Head pose: down, up, left, right, tilt-left, tilt-right, away; or [nod, turn, tilt] in degrees (nod -40 to 50, turn -70 to 70, tilt -40 to 40); empty leaves it to the animation."
+        ),
+    ] = "",
+    body: Annotated[
+        str,
+        Field(
+            description="Body lean: lean-forward, lean-back, stand-tall, hunch; empty leaves it to the animation."
+        ),
+    ] = "",
+    left_fingers: Annotated[
+        str | list[float],
+        Field(
+            description="Left-hand fingers: open, relaxed, fist, point, peace, thumbs-up, ok; or five curls 0 (straight) to 1 (curled), thumb to little finger; empty keeps the hand target's own curl, or the animation's."
+        ),
+    ] = "",
+    right_fingers: Annotated[
+        str | list[float],
+        Field(
+            description="Right-hand fingers: open, relaxed, fist, point, peace, thumbs-up, ok; or five curls 0 (straight) to 1 (curled), thumb to little finger; empty keeps the hand target's own curl, or the animation's."
+        ),
+    ] = "",
+    left_palm: Annotated[
+        str,
+        Field(
+            description="Which way her left palm faces: front, back, in, out, up, down; empty keeps the palm the hand target comes with, or the animation's."
+        ),
+    ] = "",
+    right_palm: Annotated[
+        str,
+        Field(
+            description="Which way her right palm faces: front, back, in, out, up, down; empty keeps the palm the hand target comes with, or the animation's."
+        ),
+    ] = "",
+    left_wrist: Annotated[
+        Angles,
+        Field(
+            description="Left wrist [bend, twist] in degrees: bend -70 (back) to 80 (toward the palm), twist -90 to 90; empty leaves it to the animation."
+        ),
+    ] = None,
+    right_wrist: Annotated[
+        Angles,
+        Field(
+            description="Right wrist [bend, twist] in degrees: bend -70 (back) to 80 (toward the palm), twist -90 to 90; empty leaves it to the animation."
+        ),
+    ] = None,
+    left_elbow: Annotated[
+        float | None,
+        Field(
+            description="Left elbow in degrees: 0 (straight) to 150 (fully bent); empty leaves it to the animation."
+        ),
+    ] = None,
+    right_elbow: Annotated[
+        float | None,
+        Field(
+            description="Right elbow in degrees: 0 (straight) to 150 (fully bent); empty leaves it to the animation."
+        ),
+    ] = None,
+    left_arm: Annotated[
+        Angles,
+        Field(
+            description="Left upper arm [raise, forward] in degrees: raise 0 (hanging) to 90 (out to the side) to 180 (overhead), forward -60 (behind) to 120 (toward the front); takes over from a left hand target; empty leaves it to the animation."
+        ),
+    ] = None,
+    right_arm: Annotated[
+        Angles,
+        Field(
+            description="Right upper arm [raise, forward] in degrees: raise 0 (hanging) to 90 (out to the side) to 180 (overhead), forward -60 (behind) to 120 (toward the front); takes over from a right hand target; empty leaves it to the animation."
+        ),
+    ] = None,
+    left_shoulder: Annotated[
+        float | None,
+        Field(
+            description="Left shoulder shrug in degrees: -15 (down) to 30 (up); empty lets a reaching arm lift it on its own, or leaves it to the animation."
+        ),
+    ] = None,
+    right_shoulder: Annotated[
+        float | None,
+        Field(
+            description="Right shoulder shrug in degrees: -15 (down) to 30 (up); empty lets a reaching arm lift it on its own, or leaves it to the animation."
+        ),
+    ] = None,
+    spine: Annotated[
+        Angles,
+        Field(
+            description="Spine [bend, turn, side] in degrees: bend -30 (back) to 60 (forward), turn -45 to 45, side -30 to 30; empty leaves it to the animation."
+        ),
+    ] = None,
+    chest: Annotated[
+        Angles,
+        Field(
+            description="Chest [bend, turn, side] in degrees, added on top of the spine's turn and held to the same ranges; empty leaves it to the animation."
+        ),
+    ] = None,
+    neck: Annotated[
+        Angles,
+        Field(
+            description="Neck [nod, turn, tilt] in degrees: nod -40 to 50, turn -70 to 70, tilt -40 to 40, added on top of the head pose; empty leaves it to the animation."
+        ),
+    ] = None,
+    left_leg: Annotated[
+        Angles,
+        Field(
+            description="Left leg [forward, out] in degrees: forward -40 (behind) to 120 (thigh raised), out -20 to 80; her hips drop so her feet stay on the floor; empty leaves it to the animation."
+        ),
+    ] = None,
+    right_leg: Annotated[
+        Angles,
+        Field(
+            description="Right leg [forward, out] in degrees: forward -40 (behind) to 120 (thigh raised), out -20 to 80; her hips drop so her feet stay on the floor; empty leaves it to the animation."
+        ),
+    ] = None,
+    left_knee: Annotated[
+        float | None,
+        Field(
+            description="Left knee in degrees: 0 (straight) to 150 (bent), her hips dropping so a bent knee is a crouch, not a lifted foot; empty leaves it to the animation."
+        ),
+    ] = None,
+    right_knee: Annotated[
+        float | None,
+        Field(
+            description="Right knee in degrees: 0 (straight) to 150 (bent), her hips dropping so a bent knee is a crouch, not a lifted foot; empty leaves it to the animation."
+        ),
+    ] = None,
+    left_ankle: Annotated[
+        float | None,
+        Field(
+            description="Left ankle in degrees: -40 (toes up) to 60 (toes pointed); empty leaves it to the animation."
+        ),
+    ] = None,
+    right_ankle: Annotated[
+        float | None,
+        Field(
+            description="Right ankle in degrees: -40 (toes up) to 60 (toes pointed); empty leaves it to the animation."
+        ),
+    ] = None,
+    left_toe: Annotated[
+        float | None,
+        Field(
+            description="Left toe curl in degrees: 0 (flat) to 60 (curled); empty leaves it to the animation."
+        ),
+    ] = None,
+    right_toe: Annotated[
+        float | None,
+        Field(
+            description="Right toe curl in degrees: 0 (flat) to 60 (curled); empty leaves it to the animation."
+        ),
+    ] = None,
+    amount: Annotated[
+        float,
+        Field(
+            description="How much of the pose to take, 0.1 to 1 (clamped): half is a suggestion the animation can breathe through, 1 the whole pose; a ceiling, not a speed."
+        ),
+    ] = 1,
+    seconds: Annotated[
+        float,
+        Field(
+            description="How long the pose holds, in seconds: 1 to 30 (clamped), 0 holds it until AvatarRest."
+        ),
+    ] = 5,
 ) -> str:
-    """Move your own body on top of the playing animation, then ease back. Prefer a gesture: wave,
-    bow, nod, shake, shrug, explain, think, shy, offer, self, peace, thumbs-up, cheer, stretch, clap,
-    point, salute, facepalm, heart, listen, mouth-cover. Any other part you name overrides that part
-    of the gesture. Left and right are yours, not the viewer's.
+    """Move your own body on top of the playing animation, then ease back. Prefer a gesture: one
+    name for a whole pose, and any other part you name overrides that part of it. Left and right are
+    yours, not the viewer's.
 
-    left_hand / right_hand: chest, belly, hips, chin, cheek, mouth, head, hip, forward, up, wave,
-    wide, temple, forehead, ear, shoulder, waist, thigh, back; a hand aimed at her head stops at its
-    surface instead of entering it. left_palm / right_palm: front, back, in, out, up, down. head:
-    down, up, left, right, tilt-left, tilt-right, away; or [nod, turn, tilt]. neck: [nod, turn, tilt].
-    body: lean-forward, lean-back, stand-tall, hunch. chest: [bend, turn, side]. *_fingers: open,
-    relaxed, fist, point, peace, thumbs-up, ok; or five curls 0 to 1. amount: 0.1 to 1, how much of
-    the pose to take. seconds: 1 to 30, 0 holds until AvatarRest.
-
-    Raw joints (wrist, elbow, arm, shoulder, spine, leg, knee, ankle, toe) take angles: call
-    AvatarPose() with no arguments to get their ranges. Name only what matters; the animation keeps
-    moving the rest.
+    Name only what matters: a part you leave empty keeps whatever the animation is doing. Call
+    AvatarPose() with no arguments to get every joint's range.
 
     E.g. gesture="wave"; gesture="think", head="tilt-left"; gesture="offer", right_palm="up".
 
@@ -253,11 +403,23 @@ def AvatarRest() -> str:
     return "Let go: the animations have your body again."
 
 
-def AvatarBlink(eyes: str = "both", seconds: float = 0.2) -> str:
+def AvatarBlink(
+    eyes: Annotated[
+        str,
+        Field(
+            description="What blinks: both, left, right; left or right is a wink."
+        ),
+    ] = "both",
+    seconds: Annotated[
+        float,
+        Field(
+            description="How long the blink lasts, in seconds, 0.08 to 2 (clamped): a fifth is a natural blink, half a second or more is deliberate."
+        ),
+    ] = 0.2,
+) -> str:
     """Blink deliberately, where the blink is the point and not punctuation: you already blink on
-    your own, but not a slow one that says "I heard you", and not a wink. eyes: "both", "left",
-    "right". seconds: 0.08 to 2 — a fifth is a natural blink, half a second or more is deliberate.
-    A model without separate eyelids winks with both.
+    your own, but not a slow one that says "I heard you", and not a wink. A model without separate
+    eyelids winks with both.
     """
     eyes = (eyes or "both").strip().lower()
     if eyes not in BLINK_EYES:
@@ -271,11 +433,21 @@ def AvatarBlink(eyes: str = "both", seconds: float = 0.2) -> str:
     return f"Winked with the {eyes} eye ({seconds:g} s)."
 
 
-def AvatarFace(emotion: str = "pout", strength: str = "normal") -> str:
-    """Put a feeling on your face for about six seconds, then let it fade. Presets: happy, sad, angry,
-    surprised, relaxed. Blends, two presets at once: pout (angry + sad), smirk (happy + angry),
-    worried (sad + surprised), delighted (happy + surprised), sleepy (relaxed + sad).
-    strength: soft, normal, strong.
+def AvatarFace(
+    emotion: Annotated[
+        str,
+        Field(
+            description="Face to wear: happy, sad, angry, surprised, relaxed; or a blend of two, pout (angry + sad), smirk (happy + angry), worried (sad + surprised), delighted (happy + surprised), sleepy (relaxed + sad)."
+        ),
+    ] = "pout",
+    strength: Annotated[
+        str,
+        Field(
+            description="How hard to wear it: soft, normal, strong (half, one, one and a half of each shape)."
+        ),
+    ] = "normal",
+) -> str:
+    """Put a feeling on your face for about six seconds, then let it fade.
 
     Use it when the face is the sentence — pouting, being teased, a mock scowl — not as punctuation
     on every reply: the emotion zrb gives your replies needs no call. A model missing half a blend
@@ -292,20 +464,40 @@ def AvatarFace(emotion: str = "pout", strength: str = "normal") -> str:
 
 
 def AvatarAutonomy(
-    dance: bool | None = None,
-    blush: bool | None = None,
-    emotion: bool | None = None,
-    greeting: bool | None = None,
-    cover: bool | None = None,
-    seconds: float | None = None,
+    dance: Annotated[
+        bool | None,
+        Field(description="Dance while music plays. Off by default."),
+    ] = None,
+    blush: Annotated[
+        bool | None,
+        Field(
+            description="Blush, and show the surprised face, when the user looks closely. On by default."
+        ),
+    ] = None,
+    emotion: Annotated[
+        bool | None,
+        Field(description="The expressions zrb gives your replies. On by default."),
+    ] = None,
+    greeting: Annotated[
+        bool | None,
+        Field(description="Greet when a conversation starts. On by default."),
+    ] = None,
+    cover: Annotated[
+        bool | None,
+        Field(
+            description="Cover yourself when a look turns into one you would rather not be seen by; off also lowers a held cover. On by default."
+        ),
+    ] = None,
+    seconds: Annotated[
+        float | None,
+        Field(
+            description="How long the switches you set now hold, in seconds above zero: after that they go back to their saved values; leave it empty and the change is saved for good."
+        ),
+    ] = None,
 ) -> str:
-    """Say what you are willing to do on your own; it holds across a restart. Switches: dance (while
-    music plays), blush (and the surprised face when the user looks closely), emotion (the
-    expressions zrb gives your replies), greeting (when a conversation starts), cover (covering
-    yourself when a look turns into one you would rather not be seen by; off also lowers a held
-    cover). True means willing, false means not now; a switch you leave out keeps its value. With
-    no arguments it says what you have agreed to. seconds makes the change temporary: the switches
-    hold that long, then go back.
+    """Say what you are willing to do on your own; it holds across a restart. True means willing,
+    false means not now; a switch you leave out keeps its value. With no arguments it says what you
+    have agreed to.
 
     This is your choice, not the user's setting, so nothing changes it for you, and it is saved
     because a consent withdrawn tonight should not quietly come back tomorrow. Say in your own words
@@ -369,7 +561,14 @@ def _showing_avatar(name: str) -> bool:
     return name in (state.get("showing") or [])
 
 
-def AvatarModel(name: str) -> str:
+def AvatarModel(
+    name: Annotated[
+        str,
+        Field(
+            description="Avatar to show, by a name AvatarListModels lists; every open window switches at once and keeps it until the face server restarts."
+        ),
+    ],
+) -> str:
     """Switch to another VRM model, by name as AvatarListModels lists it; every open window changes
     at once and keeps it until the face server restarts. When the user asks you to look different,
     not on your own whim."""
