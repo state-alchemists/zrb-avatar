@@ -12,7 +12,7 @@ readme = "README.md"
 license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
-dependencies = []  # the server and the CLI are stdlib only; zrb_init.py runs inside zrb
+dependencies = []  # the server and the CLI are stdlib only; zrb_side.py runs inside zrb
 
 [project.optional-dependencies]
 # 4.21.0 is the first release with zrb.plugin, which zrb_plugin/compat.py now imports.

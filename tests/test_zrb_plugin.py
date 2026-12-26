@@ -1,4 +1,4 @@
-"""Tests for `zrb_avatar.zrb_init` and `zrb_avatar.zrb_plugin` (tools, sensing, compat)."""
+"""Tests for `zrb_avatar.zrb_side` and `zrb_avatar.zrb_plugin` (tools, sensing, compat)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import pytest
 
 pytest.importorskip("zrb")
 
-import zrb_avatar.zrb_init as face_zrb  # noqa: E402
+import zrb_avatar.zrb_side as face_zrb  # noqa: E402
 from zrb_avatar import client  # noqa: E402
 from zrb_avatar.zrb_plugin import pose_spec, sensing, tools  # noqa: E402
 
@@ -165,9 +165,9 @@ def test_proactive_turn_opens_with_system_marker(monkeypatch) -> None:
 
 
 def test_all_zrb_imports_in_plugin_resolve() -> None:
-    """Every `from zrb... import ...` in zrb_init.py and zrb_plugin/ resolves (or has a working fallback)."""
+    """Every `from zrb... import ...` in zrb_side.py and zrb_plugin/ resolves (or has a working fallback)."""
     pkg_root = Path(__file__).resolve().parent.parent / "zrb_avatar"
-    files = [pkg_root / "zrb_init.py", *sorted((pkg_root / "zrb_plugin").glob("*.py"))]
+    files = [pkg_root / "zrb_side.py", *sorted((pkg_root / "zrb_plugin").glob("*.py"))]
 
     def resolves(node: ast.ImportFrom) -> bool:
         try:

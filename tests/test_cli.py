@@ -54,7 +54,7 @@ def test_init_path_is_gone_and_says_what_to_write_instead() -> None:
     assert said == ""
     assert "zrb-avatar: `init-path` is gone." in refused
     assert (
-        'export ZRB_INIT_MODULES="${ZRB_INIT_MODULES:+$ZRB_INIT_MODULES,}zrb_avatar.zrb_init"'
+        'export ZRB_INIT_MODULES="${ZRB_INIT_MODULES:+$ZRB_INIT_MODULES,}zrb_avatar"'
         in refused
     )
 
@@ -68,7 +68,7 @@ def test_init_path_names_the_variable_zrb_reads_under_its_own_prefix(monkeypatch
     assert started == []
     assert said == ""
     assert (
-        'export ACME_INIT_MODULES="${ACME_INIT_MODULES:+$ACME_INIT_MODULES,}zrb_avatar.zrb_init"'
+        'export ACME_INIT_MODULES="${ACME_INIT_MODULES:+$ACME_INIT_MODULES,}zrb_avatar"'
         in refused
     )
     assert "ZRB_INIT_MODULES" not in refused

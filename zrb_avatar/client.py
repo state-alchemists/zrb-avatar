@@ -1,5 +1,5 @@
 """Sending to the face: state and emotion from zrb's hooks (`face_hooks`), mouth
-openness from the speech audio (`with_mouth`). zrb_init.py wires both into zrb.
+openness from the speech audio (`with_mouth`). zrb_side.py wires both into zrb.
 """
 
 import asyncio

@@ -6,7 +6,7 @@ cannot do what it was asked raises, which fails the run.
 
 The work lives in `zrb_avatar/commands.py`, beside the console script that shares it:
 `zrb_avatar/__main__.py` prints what these actions return, so the two surfaces cannot
-drift apart. Loading this module goes through `zrb_avatar/zrb_init.py`, which has
+drift apart. Loading this module goes through `zrb_avatar/zrb_side.py`, which has
 already checked the plugin API, so the version check is not repeated here.
 """
 

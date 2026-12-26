@@ -1,7 +1,7 @@
 """zrb-avatar's zrb side: load it and zrb gets a face, a voice that moves its mouth,
 and (optionally) a companion that speaks first.
 
-    export ZRB_INIT_MODULES="${ZRB_INIT_MODULES:+$ZRB_INIT_MODULES,}zrb_avatar.zrb_init"
+    export ZRB_INIT_MODULES="${ZRB_INIT_MODULES:+$ZRB_INIT_MODULES,}zrb_avatar"
 
 This entrypoint wires the modular `zrb_avatar.zrb_plugin` components into the chat
 task through `on_chat`, registers the `zrb avatar` tasks, and re-exports their

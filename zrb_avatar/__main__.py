@@ -85,7 +85,7 @@ def _run(command: str, args: list[str]) -> str | None:
         variable = f"{config.prefix()}_INIT_MODULES"
         sys.stderr.write(
             "zrb-avatar: `init-path` is gone. Load this package as an init module instead:\n"
-            f'  export {variable}="${{{variable}:+${variable},}}zrb_avatar.zrb_init"\n'
+            f'  export {variable}="${{{variable}:+${variable},}}zrb_avatar"\n'
         )
         sys.exit(2)
     elif command in ("action", "music", "model", "models", "anim", "render"):
