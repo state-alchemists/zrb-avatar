@@ -7,7 +7,7 @@ import os
 import time
 
 from zrb_avatar import assets, client
-from zrb_avatar.zrb_plugin.compat import get_binary_content_cls, get_image_tool_return
+from zrb_avatar.zrb_plugin.compat import BinaryContent, create_image_tool_return
 from zrb_avatar.zrb_plugin.pose_spec import (
     POSE_BODY,
     POSE_FINGERS,
@@ -431,14 +431,6 @@ async def AvatarLook():
     doing = ", ".join(
         f"{k}: {v}" for k, v in about.items() if v not in (None, False, "")
     )
-    try:
-        create_image_tool_return = get_image_tool_return()
-        BinaryContent = get_binary_content_cls()
-    except ImportError as error:
-        return (
-            f"Your window shows you ({doing}), but the picture could not be"
-            f" attached: {error}"
-        )
     return await create_image_tool_return(
         BinaryContent(data=image, media_type="image/png"),
         f"Your window as the user sees it. Now: {doing}"

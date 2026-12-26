@@ -1,5 +1,5 @@
 """Sending to the face: state and emotion from zrb's hooks (`face_hooks`), mouth
-openness from the speech audio (`with_mouth`). zrb_init.py wires both into zrb.
+openness from the speech audio (`with_mouth`). zrb_side.py wires both into zrb.
 """
 
 import asyncio
@@ -9,7 +9,11 @@ import os
 import urllib.request
 from array import array
 
-from zrb.config.config import CFG
+from zrb.plugin import require_plugin_api
+
+require_plugin_api(1, 0, plugin="zrb-avatar")
+
+from zrb.plugin import CFG, HookEvent, HookResult  # noqa: E402
 
 # zrb spells an avatar's settings <ENV_PREFIX>_AVATAR_* here, where CFG.ENV_PREFIX is
 # authoritative: a white-labeled zrb sets its own prefix and the variables follow. The
@@ -246,11 +250,6 @@ def _digest(tool_input) -> str:
 
 def face_hooks(hooks) -> None:
     """Register hooks that send idle/thinking/tool/attention/permission, and zrb's emotions, to the face."""
-    try:  # zrb 4.0 keeps the hook unit under capabilities/
-        from zrb.llm.capabilities.hook import HookEvent, HookResult
-    except ImportError:
-        from zrb.llm.hook import HookEvent, HookResult
-
     def unless_nested(hook):
         """*hook*, skipped for a run that another run started.
 

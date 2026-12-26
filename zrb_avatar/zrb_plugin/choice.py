@@ -18,7 +18,7 @@ import secrets
 import time
 
 from zrb_avatar import client
-from zrb_avatar.zrb_plugin.compat import AnyUIPicker, ChoiceSpec, StdUI, llm_chat
+from zrb_avatar.zrb_plugin.compat import AnyUIPicker, ChoiceSpec, StdUI
 
 # How long the page is given. The same question is on the terminal, which can be answered while
 # this waits, so the cap only bounds a page nobody is looking at -- and the panel comes down when
@@ -144,6 +144,6 @@ def page_ui_factory(**_: object) -> PageUI:
     return PageUI()
 
 
-def enable_choice(chat=llm_chat) -> None:
+def enable_choice(chat) -> None:
     """Let the page answer zrb's questions: attach the UI whose picker is the panel."""
     chat.append_ui_factory(page_ui_factory)

@@ -35,21 +35,23 @@ pipx inject --include-apps zrb zrb-avatar   # if zrb came from pipx
 # from a checkout: pip install -e .
 
 # once, e.g. in ~/.zshrc: load the zrb side into every zrb chat
-export ZRB_INIT_MODULES="${ZRB_INIT_MODULES:+$ZRB_INIT_MODULES,}zrb_avatar.zrb_init"
+export ZRB_INIT_MODULES="${ZRB_INIT_MODULES:+$ZRB_INIT_MODULES,}zrb_avatar"
 
 mkdir -p ~/.zrb/avatar/models && cp my.vrm ~/.zrb/avatar/models/   # a model: see Changing the model
 zrb-avatar my                    # (re)start the server, open a window with my.vrm
 zrb chat
 ```
 
-zrb imports `zrb_avatar.zrb_init`, so the package has to be importable by the zrb process.
+zrb imports `zrb_avatar`, so the package has to be importable by the zrb process.
 `pipx inject --include-apps zrb zrb-avatar` puts it there and links the `zrb-avatar` command
 beside `zrb`; without `--include-apps` the package arrives but the command does not, and
 `zrb-avatar my` is not found. One copy then serves both the window and the module zrb loads.
-A machine that never runs zrb can `pipx install zrb-avatar` on its own and stop there. A
+A machine that never runs zrb can `pipx install zrb-avatar` on its own and stop there. The
+zrb side needs zrb 4.21.0 or newer, the first release with `zrb.plugin`; the `zrb` extra
+declares that floor (`pip install -e ".[zrb]"` in a checkout). A
 white-labeled zrb reads `<its prefix>_INIT_MODULES` — `_ZRB_ENV_PREFIX` names that prefix — so
 replace `ZRB` in the export above with it. If a profile line still exports
-`ZRB_INIT_SCRIPTS=...zrb_avatar/zrb_init.py`, remove it first: with both, the module loads twice
+`ZRB_INIT_SCRIPTS=...zrb_avatar/zrb_side.py`, remove it first: with both, the module loads twice
 and every hook and tool registers twice.
 
 The window is a small desktop app: download it from the
@@ -566,28 +568,28 @@ command run without zrb, so their names are fixed.
 
 | Variable | Default | Read by | What it does |
 | --- | --- | --- | --- |
-| `ZRB_AVATAR_TALK_FIRST` | empty (never) | `zrb_init.py` | What may start a conversation: any of `idle`, `camera`, `view`, comma-separated. |
-| `ZRB_AVATAR_VIEW_COOLDOWN` | `30` | `zrb_init.py` | Seconds between turns `view` starts. It skips the waking hours and the long cooldown of the others: it answers what you just did. |
-| `ZRB_AVATAR_PRESENCE` | `off` | `zrb_init.py` | How to tell whether you are at the desk: `off` (nothing looks), `size` (a photograph, whose light every look switches on) or `idle` (the time since the last keypress or mouse move — no camera at all). `ZRB_AVATAR_TALK_FIRST=camera` needs one of the two. |
-| `ZRB_AVATAR_PRESENCE_INTERVAL` | `5` | `zrb_init.py` | Seconds between looks with `ZRB_AVATAR_PRESENCE=idle`. A reading costs a number, not a photograph. |
-| `ZRB_AVATAR_PRESENCE_SECONDS` | `300` | `zrb_init.py` | Seconds without input that still count as being at the desk: reading a page is being here, a lunch break is not. |
+| `ZRB_AVATAR_TALK_FIRST` | empty (never) | `zrb_side.py` | What may start a conversation: any of `idle`, `camera`, `view`, comma-separated. |
+| `ZRB_AVATAR_VIEW_COOLDOWN` | `30` | `zrb_side.py` | Seconds between turns `view` starts. It skips the waking hours and the long cooldown of the others: it answers what you just did. |
+| `ZRB_AVATAR_PRESENCE` | `off` | `zrb_side.py` | How to tell whether you are at the desk: `off` (nothing looks), `size` (a photograph, whose light every look switches on) or `idle` (the time since the last keypress or mouse move — no camera at all). `ZRB_AVATAR_TALK_FIRST=camera` needs one of the two. |
+| `ZRB_AVATAR_PRESENCE_INTERVAL` | `5` | `zrb_side.py` | Seconds between looks with `ZRB_AVATAR_PRESENCE=idle`. A reading costs a number, not a photograph. |
+| `ZRB_AVATAR_PRESENCE_SECONDS` | `300` | `zrb_side.py` | Seconds without input that still count as being at the desk: reading a page is being here, a lunch break is not. |
 | `ZRB_AVATAR_REFLEX` | `off` | `config.py` | Answer a look she has refused: a close-up of an uncovered chest, hips or thighs, or her hips from below — she plays a clip from `cover/` and holds its last frame until the look does. `off` says nothing. |
-| `ZRB_AVATAR_MODEL_SECONDS` | `5` | `zrb_init.py` | Seconds between asking the server which avatar is showing and whether music plays, for the line she knows. |
-| `ZRB_AVATAR_IDLE_MINUTES` | `45` | `zrb_init.py` | Quiet minutes before `idle` speaks. |
-| `ZRB_AVATAR_COOLDOWN` | `1200` | `zrb_init.py` | Seconds between conversations she starts herself. |
-| `ZRB_AVATAR_PROACTIVE_PROMPT` | `Say something short and natural only if it is worth saying; otherwise reply exactly {nothing_to_say}` | `zrb_init.py` | The instruction added to a turn she starts, after the situation it answers. `{nothing_to_say}` is the one placeholder it reads; an empty value asks for nothing at all, so a white-labeled avatar can ask for another voice. |
-| `ZRB_AVATAR_AWAKE_HOURS` | `8-22` | `zrb_init.py` | Hours the talk-first sources may speak (`idle`, `camera`, `view`). |
-| `ZRB_AVATAR_CAMERA_INTERVAL` | `20` | `zrb_init.py` | Seconds between camera looks; each one lights the camera. |
-| `ZRB_AVATAR_CAMERA_PRESENT_BYTES` | `25000` | `zrb_init.py` | Photo size above which someone counts as present; tune it for your camera and room. |
+| `ZRB_AVATAR_MODEL_SECONDS` | `5` | `zrb_side.py` | Seconds between asking the server which avatar is showing and whether music plays, for the line she knows. |
+| `ZRB_AVATAR_IDLE_MINUTES` | `45` | `zrb_side.py` | Quiet minutes before `idle` speaks. |
+| `ZRB_AVATAR_COOLDOWN` | `1200` | `zrb_side.py` | Seconds between conversations she starts herself. |
+| `ZRB_AVATAR_PROACTIVE_PROMPT` | `Say something short and natural only if it is worth saying; otherwise reply exactly {nothing_to_say}` | `zrb_side.py` | The instruction added to a turn she starts, after the situation it answers. `{nothing_to_say}` is the one placeholder it reads; an empty value asks for nothing at all, so a white-labeled avatar can ask for another voice. |
+| `ZRB_AVATAR_AWAKE_HOURS` | `8-22` | `zrb_side.py` | Hours the talk-first sources may speak (`idle`, `camera`, `view`). |
+| `ZRB_AVATAR_CAMERA_INTERVAL` | `20` | `zrb_side.py` | Seconds between camera looks; each one lights the camera. |
+| `ZRB_AVATAR_CAMERA_PRESENT_BYTES` | `25000` | `zrb_side.py` | Photo size above which someone counts as present; tune it for your camera and room. |
 | `ZRB_AVATAR_MOUTH_GAIN` | `4` | `client.py` | How wide the mouth opens for a given loudness: raise it if the mouth barely opens, lower it if it stays wide open. |
 | `ZRB_AVATAR_SUBTITLE` | `on` | `client.py` | Caption under her in the window: the sentence she is speaking, one at a time, and — while she is not speaking — what she is doing (`(thinking…)`, `(working…)`, `(needs you…)`, `(waiting for your answer…)`), dimmed and in italics so it is never read as something she said. `off` sends neither; zrb's own terminal still shows the reply. |
 | `ZRB_AVATAR_URL` | `http://127.0.0.1:7777/event` | `client.py` | Where zrb sends events. |
 | `ZRB_AVATAR_TOKEN` | empty | server, `client.py`, `zrb-avatar` | The secret every request carries once something other than this machine can reach the port: `Authorization: Bearer <token>`, the cookie a first visit with `?token=` leaves, or `?token=` itself. Empty asks for nothing, which is what a server only this machine talks to wants. See [Reaching her from another device](#reaching-her-from-another-device). |
 | `ZRB_AVATAR_HOST` | `127.0.0.1` | server | The address the server listens on. |
 | `ZRB_AVATAR_PORT` | `7777` | server, `zrb-avatar` | The server's port (change `ZRB_AVATAR_URL` to match). |
-| `ZRB_AVATAR_HOME` | `~/.zrb/avatar` | server, `zrb_init.py` | Your folder: models in `models/`, animations in `anim/`, and her own answers — `autonomy.json` (what she agreed to do unasked) and `model` (the model she last chose). |
+| `ZRB_AVATAR_HOME` | `~/.zrb/avatar` | server, `zrb_side.py` | Your folder: models in `models/`, animations in `anim/`, and her own answers — `autonomy.json` (what she agreed to do unasked) and `model` (the model she last chose). |
 | `ZRB_AVATAR_MODELS` | empty | server | More model folders, searched before `<home>/models`; separated by `:` (`;` on Windows). `~` is expanded. |
-| `ZRB_AVATAR_ANIMS` | empty | server, `zrb_init.py` | More animation folders, searched before `<home>/anim` and the shipped ones. |
+| `ZRB_AVATAR_ANIMS` | empty | server, `zrb_side.py` | More animation folders, searched before `<home>/anim` and the shipped ones. |
 | `ZRB_AVATAR_MUSIC` | `auto` | server | `auto` dances while media plays — Windows' media controls (also from WSL), `playerctl` on Linux, or `media-control` (else Spotify/Music by AppleScript) on macOS; `off` only dances on `zrb-avatar music on`. |
 | `ZRB_AVATAR_APP` | per platform | `zrb-avatar` | The program to open as the window, instead of the Windows build, the macOS app or Electron from source. |
 
@@ -738,9 +740,9 @@ thing.
 
 | half | who knows it | when it changes |
 | --- | --- | --- |
-| `remote` | zrb, alone: its `ZRB_LLM_VOICE_REMOTE_URL` set and naming this server | `zrb_init.py` asks again every second, so `/set LLM_VOICE_REMOTE_URL http://127.0.0.1:7777` moves the page's voice onto it, and clearing it moves the voice away, without a restart |
+| `remote` | zrb, alone: its `ZRB_LLM_VOICE_REMOTE_URL` set and naming this server | `zrb_side.py` asks again every second, so `/set LLM_VOICE_REMOTE_URL http://127.0.0.1:7777` moves the page's voice onto it, and clearing it moves the voice away, without a restart |
 | `listening` | this server: a reader is attached to `/audio/in` | the moment zrb's dictation opens the route or the route ends — hands-free holds it open, zrb's own on-demand recording holds it between its two presses, and with neither nothing reads it |
-| `mode`, `talk` | zrb: how its dictation listens (`hands_free`, `on_demand` or `off`, from zrb's `get_dictation_mode`) and its recording command | `zrb_init.py` asks every second, so `/handsfree` moves the page within one; a zrb too old to say sends `""`, and the talk button stays the plain switch it was |
+| `mode`, `talk` | zrb: how its dictation listens (`hands_free`, `on_demand` or `off`, from zrb's `get_dictation_mode`) and its recording command | `zrb_side.py` asks every second, so `/handsfree` moves the page within one; a zrb too old to say sends `""`, and the talk button stays the plain switch it was |
 
 The talk button follows `mode` (see *talk* above; with no `mode` it offers a press only while
 `listening`), and the speaker and camera buttons only while
@@ -762,7 +764,7 @@ claim did land. What the event is for is every page that is not hearing her: its
 `speaker elsewhere` rather than `speaker off`.
 
 A capture that names no device is this machine's camera even so — the presence photo at
-`zrb_init.py:504` is taken that way — and only a named one is asked of the page, as in
+`zrb_avatar/zrb_plugin/sensing.py:350` is taken that way — and only a named one is asked of the page, as in
 `/photo back camera`. `src/zrb/llm/camera/backend/auto.py:23` is where that rule is written.
 
 ### A question on the page
@@ -857,14 +859,14 @@ place the question is asked, and never the deciding one: it is one more hand on 
 
 | Setting | Why it matters |
 | --- | --- |
-| `ZRB_INIT_MODULES` | Must include `zrb_avatar.zrb_init`; that is what turns the face on. `zrb_avatar/zrb_init.py` is all zrb needs. |
+| `ZRB_INIT_MODULES` | Must include `zrb_avatar`; that is what turns the face on. The package alone is all zrb needs. |
 | `ZRB_LLM_EMOTION_ENABLED` | `true` makes zrb tag replies with an emotion, which she shows. Off by default. Needs a zrb with the `Emotion` hook. |
 | `ZRB_LLM_SPEECH_BACKEND` / `ZRB_LLM_SPEECH_VOICE` (or `CFG.DEFAULT_LLM_SPEECH_BACKEND` / `_VOICE` in an init script) | The voice. For the mouth to move it must be one zrb plays itself (piper, openai, gemini), not `say` or `termux`. |
 | `ZRB_LLM_SPEECH_PLAYER` | Leave it at `auto` (the default), with zrb's voice extra installed (`zrb[voice]`, for sounddevice): then zrb plays the audio itself and the mouth can follow it. `command` hands the audio to a player program, hidden from zrb. |
 | `ZRB_HOOKS_ENABLED` | Must stay on (the default): the states and speech ride on zrb's hooks. |
 | zrb's camera settings (`ZRB_LLM_CAMERA_*`) | Used by `ZRB_AVATAR_TALK_FIRST=camera` to take its photos. |
 
-`zrb_init.py` owns zrb's speech (`enable_speech`), so other init scripts should only choose the
+`zrb_side.py` owns zrb's speech (`enable_speech`), so other init scripts should only choose the
 voice and not call `enable_speech` themselves; whichever script calls it last would win.
 
 ### Command line and URL
@@ -886,9 +888,16 @@ voice and not call `enable_speech` themselves; whichever script calls it last wo
 | the page | `?model=<name>` | `http://localhost:7777/?model=rem` | The model, in a browser; this name wins over the remembered one. |
 | the page | `?app` | (set by the app) | See-through background, dragging moves the window, no status text. |
 
-`zrb-avatar init-path` is gone. It used to print the path of `zrb_init.py` for `ZRB_INIT_SCRIPTS`;
+`zrb-avatar init-path` is gone. It used to print the path of `zrb_avatar/zrb_side.py` for `ZRB_INIT_SCRIPTS`;
 zrb imports the module now, so it writes the export line for `ZRB_INIT_MODULES` to stderr and
 exits 2, leaving stdout empty.
+
+Every command above is also a zrb task under `avatar`, once `zrb_avatar` is loaded as the
+init module (see Quick start): `zrb avatar status` says what `zrb-avatar status` says, and the
+arguments are named rather than positional — `zrb avatar model --name rem`,
+`zrb avatar action --name Wave`, `zrb avatar actions --pool idle`,
+`zrb avatar snapshot --file me.png`, `zrb avatar render --settings "idle_fps=15 sharpness=2"`.
+A zrb task that cannot run fails the run, where the console command exits with the same message.
 
 ### Files and folders
 
@@ -938,9 +947,9 @@ Constants and how each is overridden; edit the file only when no setting names i
 | `js/motion.js` | crossfade | 0.6 s loops (actions 0.3 s) | Blend time between animations; loops overlap their last quarter so neither freezes. |
 | `js/motion.js` | loop speed | 0.9–1.1× (dances 1×) | Each loop plays a little faster or slower, so repeats never match exactly. |
 | `client.py` | `MOUTH_STEP` | 0.04 s | Audio per mouth value; the values are windowed across chunk boundaries, so one value is one step whatever the chunking. |
-| `zrb_init.py` | `AWAKE_HOURS` | 8:00–21:59 | When she may speak first. |
-| `zrb_init.py` | idle check / away time | every 60 s / 5 min | How often `idle` checks; how long you must be away before `camera` greets you back. |
-| `zrb_init.py` | `NOTHING_TO_SAY` | `…` | The reply she gives, unspoken, when nothing is worth saying. |
+| `zrb_side.py` | `AWAKE_HOURS` | 8:00–21:59 | When she may speak first. |
+| `zrb_side.py` | idle check / away time | every 60 s / 5 min | How often `idle` checks; how long you must be away before `camera` greets you back. |
+| `zrb_side.py` | `NOTHING_TO_SAY` | `…` | The reply she gives, unspoken, when nothing is worth saying. |
 | `app/main.js` | window | 440×640, bottom right | Where the window starts; the page then sizes it to her. |
 | `app/main.js` | on top | `screen-saver` level | Stays above full-screen windows too. |
 
@@ -948,7 +957,7 @@ Constants and how each is overridden; edit the file only when no setting names i
 
 ```
  zrb chat  ── POST /event ──▶  zrb-avatar server  ── page, models, animations, live events ──▶  window (face.html)
- + zrb_init.py                 (port 7777)                                                    in the app or a browser
+ + zrb_avatar                  (port 7777)                                                    in the app or a browser
 ```
 
 zrb runs in WSL on Windows, but a window that stays on top has to be a Windows program. Windows can
@@ -957,7 +966,7 @@ to zrb and the window connects to it.
 
 | File | Role |
 | --- | --- |
-| `zrb_avatar/zrb_init.py` & `zrb_avatar/zrb_plugin/` | The zrb integration, loaded as the `zrb_avatar.zrb_init` init module: multi-version zrb shim (`compat.py`), speech wrapper (`speech.py`), pose vocabulary/receipts (`pose_spec.py`), ambient sensing & proactive triggers (`sensing.py`), the eleven `Avatar*` tools (`tools.py`), the page as a place to answer zrb's questions (`choice.py`), and the page as a place to approve a tool call (`approval.py`). |
+| `zrb_avatar/zrb_side.py` & `zrb_avatar/zrb_plugin/` | The zrb integration, loaded as the `zrb_avatar` init module: multi-version zrb shim (`compat.py`), speech wrapper (`speech.py`), pose vocabulary/receipts (`pose_spec.py`), ambient sensing & proactive triggers (`sensing.py`), the eleven `Avatar*` tools (`tools.py`), the page as a place to answer zrb's questions (`choice.py`), and the page as a place to approve a tool call (`approval.py`). |
 | `zrb_avatar/client.py` | Sends events to the server: state and emotion from zrb's hooks, mouth openness from the loudness of the speech audio. Skips sending when the server is down. |
 | `zrb_avatar/server.py` | The runnable face server (Python standard library only): `python3 zrb_avatar/server.py` and `zrb-avatar serve` enter here, and it composes the `face/` modules into `serve()`/`main()` while re-exporting their public names. |
 | `zrb_avatar/face/` | The server's internals, one concern per module: `state.py` (mutable state and lock ordering), `policy.py` (autonomy and cover rules), `bus.py` (SSE fan-out), `catalog.py` (models and clips), `settings.py` (music, autonomy and model persistence), `capture.py` (snapshot and camera RPC), `events.py` (pose receipts, voice, view, choices and replay), and `http.py` (the request handler). They sit beside the focused helpers `config.py`, `assets.py`, `music.py`, `cameras.py`, `http_utils.py`, `auth.py`, `audio.py` and `typed.py`. |
@@ -973,7 +982,8 @@ to zrb and the window connects to it.
 | `zrb_avatar/js/pose.js`, `pose_vocab.js`, `pose_math.js` | Her body moved by zrb (`AvatarPose`): gesture/joint vocabulary (`pose_vocab.js`), pure clamping/spring math (`pose_math.js`), and the 2-bone IK / head-collision solver (`pose.js`). |
 | `zrb_avatar/js/blush.js` | Her blush, placed from where her blink and mouth move her face. |
 | `zrb_avatar/js/framing.js` | The camera, and the app window's size: measures every clip's reach once, then frames it from any angle. |
-| `zrb_avatar/__main__.py` & `daemon.py` | The `zrb-avatar` command and background daemon management. |
+| `zrb_avatar/commands.py` & `daemon.py` | What each `zrb-avatar` command does (the functions, and the error they raise), and background daemon management. |
+| `zrb_avatar/__main__.py` & `tasks.py` | How it is reached: `__main__.py` is the console script (argv, printed text, exit codes) and `tasks.py` makes the same commands `zrb avatar` tasks. |
 | `zrb_avatar/anim/` | The animations that ship with the package (`.vrma` files, by pool). |
 | `app/` | The desktop window: an Electron shell (`main.js`) that shows the page see-through and always on top; `preload.js` lets that page size the window, and nothing else. |
 | `tests/` | Modular `pytest` test suite (Python backend, HTTP/SSE, auth, CLI, daemon, zrb plugin, CI guards) and `tests/js/` Node.js unit tests. |

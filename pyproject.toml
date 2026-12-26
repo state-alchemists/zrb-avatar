@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "zrb-avatar"
-version = "0.18.0"
+version = "0.19.0"
 description = "A 3D avatar for zrb in a small, see-through, always-on-top window"
 readme = "README.md"
 # The same licence zrb itself declares, and a file to go with it: the identifier alone
@@ -12,10 +12,11 @@ readme = "README.md"
 license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
-dependencies = []  # the server and the CLI are stdlib only; zrb_init.py runs inside zrb
+dependencies = []  # the server and the CLI are stdlib only; zrb_side.py runs inside zrb
 
 [project.optional-dependencies]
-zrb = ["zrb"]
+# 4.21.0 is the first release with zrb.plugin, which zrb_plugin/compat.py now imports.
+zrb = ["zrb>=4.21.0"]
 dev = [
   "flake8>=7.0",
   "pyright>=1.1.380",

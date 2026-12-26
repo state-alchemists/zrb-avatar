@@ -24,7 +24,6 @@ from zrb_avatar.zrb_plugin.compat import (
     AnyApprovalChannel,
     ApprovalContext,
     ApprovalResult,
-    llm_chat,
 )
 
 # What the panel says above the question, and the two words it offers. The labels are what the
@@ -135,6 +134,6 @@ def _verdict(pressed: str) -> ApprovalResult:
     return ApprovalResult(approved=False, message=f"{DENIAL}: {answer}")
 
 
-def enable_approval(chat=llm_chat) -> None:
+def enable_approval(chat) -> None:
     """Let the page approve a tool call: add this channel beside zrb's terminal prompt."""
     chat.append_approval_channel(PageApprovalChannel())

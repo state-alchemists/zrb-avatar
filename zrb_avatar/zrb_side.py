@@ -1,21 +1,28 @@
 """zrb-avatar's zrb side: load it and zrb gets a face, a voice that moves its mouth,
 and (optionally) a companion that speaks first.
 
-    export ZRB_INIT_MODULES="${ZRB_INIT_MODULES:+$ZRB_INIT_MODULES,}zrb_avatar.zrb_init"
+    export ZRB_INIT_MODULES="${ZRB_INIT_MODULES:+$ZRB_INIT_MODULES,}zrb_avatar"
 
-This entrypoint wires the modular `zrb_avatar.zrb_plugin` components into
-`zrb.builtin.llm_chat` and re-exports their public API for direct callers.
+This entrypoint wires the modular `zrb_avatar.zrb_plugin` components into the chat
+task through `on_chat`, registers the `zrb avatar` tasks, and re-exports their
+public API for direct callers.
 """
 
 from __future__ import annotations
 
 import os
 
-from zrb import CFG
+from zrb.plugin import require_plugin_api
+
+require_plugin_api(1, 0, plugin="zrb-avatar")
+
+from zrb import CFG  # noqa: E402
+from zrb.plugin import on_chat  # noqa: E402
 
 # Pass zrb's authoritative env prefix on to the standalone server and CLI subprocesses.
 os.environ.setdefault("_ZRB_ENV_PREFIX", CFG.ENV_PREFIX)
 
+from zrb_avatar import tasks  # noqa: E402,F401
 from zrb_avatar.client import AVATAR_URL, ask, face_hooks, send, snapshot, with_mouth  # noqa: E402
 from zrb_avatar.zrb_plugin.approval import (  # noqa: E402
     PageApprovalChannel,
@@ -33,7 +40,6 @@ from zrb_avatar.zrb_plugin.compat import (  # noqa: E402
     SpeechConfig,
     auto_approve,
     enable_speech,
-    llm_chat,
 )
 from zrb_avatar.zrb_plugin.pose_spec import (  # noqa: E402
     POSE_AXES,
@@ -184,7 +190,6 @@ __all__ = [
     "describe_took",
     "enable_approval",
     "enable_choice",
-    "llm_chat",
     "page_ui_factory",
     "presence_idle",
     "presence_size",
@@ -199,7 +204,7 @@ __all__ = [
 ]
 
 
-def register(chat=llm_chat) -> None:
+def register(chat) -> None:
     """Attach avatar speech, hooks, live context, tools, the page's answers and approvals,
     and sensing to *chat*."""
     enable_speech(chat, SpeechConfig(backend=QuietSpeech()))
@@ -214,4 +219,4 @@ def register(chat=llm_chat) -> None:
     enable_approval(chat)
 
 
-register()
+on_chat(register)
