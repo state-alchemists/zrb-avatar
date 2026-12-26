@@ -11,8 +11,7 @@ import time
 from pathlib import Path
 from unittest import mock
 
-from zrb_avatar import commands
-from zrb_avatar import daemon
+from zrb_avatar import commands, daemon
 
 
 def _gone(pid: int, seconds: float = 5.0) -> bool:

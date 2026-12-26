@@ -305,6 +305,12 @@ def render(pairs: list[str]) -> None:
     The server remembers it in `render.json` and writes it into the page it serves, so a reload —
     or the restart `zrb-avatar` does on its own — is what applies it.
     """
+    if not pairs:
+        # An empty object is a request the server rejects, and its refusal arrives as an
+        # HTTPError -- which is an OSError, so `post` reports the server as not running.
+        raise CommandError(
+            "zrb-avatar: render needs a setting, like active_fps=30"
+        )
     value = {}
     for pair in pairs:
         name, _, raw = pair.partition("=")

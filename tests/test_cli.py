@@ -130,3 +130,17 @@ def test_a_command_that_cannot_run_exits_with_its_message() -> None:
                 code = leaving.code
     assert code == "the face server isn't running on port 7777"
     assert out.getvalue() == ""
+
+def test_render_without_a_setting_refuses_instead_of_posting() -> None:
+    """An empty settings object is the request the server rejects with an HTTP 400, and
+    `post` reads every HTTPError -- an OSError -- as "the face server isn't running"."""
+
+    posted: list[dict] = []
+    with mock.patch.object(commands, "post", posted.append):
+        try:
+            commands.render([])
+        except commands.CommandError as refusing:
+            assert "needs a setting" in str(refusing)
+        else:
+            raise AssertionError("an empty render should refuse before it posts")
+    assert posted == []
