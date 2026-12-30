@@ -65,6 +65,12 @@ app.whenReady().then(() => {
     transparent: true, frame: false, hasShadow: false, backgroundColor: '#00000000',
     alwaysOnTop: true, skipTaskbar: false,
     webPreferences: {
+      // An occluded window stops drawing, and whether the cursor is on her is read from the frame it
+      // drew (zrb_avatar/js/desktop.js `drawn`): with the loop stopped she never takes the mouse, so
+      // she cannot be clicked or dragged while the row at her feet still works, because that row is
+      // DOM events and needs no frame. Off is a window nobody is watching still drawing her at
+      // IDLE_FPS -- the price of taking the mouse again the moment somebody looks.
+      backgroundThrottling: false,
       preload: path.join(__dirname, 'preload.js'),
       additionalArguments: [`--face-origin=${origin ?? ''}`], // the origin the preload gives the bridge to
     },
