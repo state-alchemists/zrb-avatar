@@ -324,6 +324,61 @@ test('desktop watch tracks overlapping controls and syncs hover when a panel ope
   }
 });
 
+test('desktop track takes the cursor the app reports when the window hears no moves', () => {
+  const savedAddEventListener = globalThis.addEventListener;
+  const savedDocument = globalThis.document;
+
+  globalThis.addEventListener = () => {};
+  globalThis.document = makeFakeNode('document');
+
+  try {
+    const canvas = makeFakeNode('canvas');
+    canvas.height = 400;
+    let pixelAlpha = 0;
+    const renderer = {
+      domElement: canvas,
+      getPixelRatio: () => 1,
+      getContext: () => ({
+        readPixels(_x, _y, _w, _h, _fmt, _type, out) {
+          out[3] = pixelAlpha;
+        },
+      }),
+    };
+    const hoverCalls = [];
+    const app = { hover: value => hoverCalls.push(value), drag: () => {} };
+    const desktop = createDesktop(renderer, app);
+    const button = makeFakeNode('button');
+    button.rect = { left: 50, top: 250, right: 150, bottom: 280, width: 100, height: 30 };
+    desktop.watch([button]);
+
+    // Not one pointermove reaches this page: what it knows is what the app reported.
+    desktop.track({ x: 200, y: 100 });
+    desktop.drawn();
+    assert.deepEqual(hoverCalls, []);
+
+    // The same cursor, now on her: the window takes the mouse, and a press there is a drag of her.
+    pixelAlpha = 255;
+    desktop.track({ x: 201, y: 101 });
+    desktop.drawn();
+    assert.deepEqual(hoverCalls, [true]);
+    assert.equal(desktop.takes({ button: 0 }), true);
+
+    // A control at her feet takes the mouse too, and a press on it is not a drag of the window.
+    pixelAlpha = 0;
+    desktop.track({ x: 60, y: 260 });
+    desktop.drawn();
+    assert.equal(hoverCalls.at(-1), true);
+    assert.equal(desktop.takes({ button: 0 }), false);
+
+    // Leaving the window gives the mouse back to whatever is behind it.
+    desktop.track(null);
+    assert.equal(hoverCalls.at(-1), false);
+  } finally {
+    globalThis.addEventListener = savedAddEventListener;
+    globalThis.document = savedDocument;
+  }
+});
+
 const zrbReads = { remote: true, listening: true, name: 'Tara' };
 const quietMic = { mic: false, starting: false, needsTap: false, error: '' };
 
