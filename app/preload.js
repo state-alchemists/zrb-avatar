@@ -12,5 +12,8 @@ if (origin && window.location.origin === origin) {
     resize: (width, height) => ipcRenderer.send('resize', width, height),
     hover: over => ipcRenderer.send('hover', over),
     drag: on => ipcRenderer.send('drag', on),
+    // Where the cursor is, in this page's own pixels, or null once it leaves the window -- the answer
+    // the page would have had from a pointermove, for a window whose moves the app has to read itself.
+    onCursor: listen => ipcRenderer.on('cursor', (_event, point) => listen(point)),
   });
 }

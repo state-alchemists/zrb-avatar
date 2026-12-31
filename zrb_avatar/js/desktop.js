@@ -4,7 +4,7 @@
 // neither. A drag only says when it starts and ends: the app moves the window with the cursor itself, as
 // the page's own screen coordinates lag behind a window that is moving.
 export function createDesktop(renderer, app) {
-  if (!app?.hover) return { drawn() {}, takes: () => false, watch() {}, sync() {} };
+  if (!app?.hover) return { drawn() {}, takes: () => false, watch() {}, sync() {}, track() {} };
   const canvas = renderer.domElement, gl = renderer.getContext(), pixel = new Uint8Array(4);
   let probe = null, lastPoint = null, over = false, drag = false;
   // The window takes the mouse where she is, and a control is the second place it has to take it: a
@@ -90,10 +90,34 @@ export function createDesktop(renderer, app) {
   canvas.addEventListener('pointerup', drop);
   canvas.addEventListener('lostpointercapture', drop);
 
+  // The app knows where the cursor is even when this window never hears it: Electron forwards moves
+  // to a window that ignores the mouse, and that forwarding stops on some builds, which left her
+  // drawing and unclickable -- no frame told the app the cursor was on her, so it never took the
+  // mouse. A point from the app is the answer a pointermove would have given, so it walks the same
+  // path: `probe` is what the next frame reads, and a control under it is found by its rect, because
+  // there is no event target to ask. No point means the cursor left the window.
+  const track = point => {
+    if (!point) {
+      lastPoint = null;
+      hovered.clear();
+      if (!drag) over = false;
+      tell();
+      return;
+    }
+    lastPoint = [point.x, point.y];
+    if (!drag) probe = lastPoint;
+    for (const element of watched) {
+      if (isVisible(element) && containsPoint(element, lastPoint)) hovered.add(element);
+      else hovered.delete(element);
+    }
+    tell();
+  };
+
   return {
     takes,
     watch,
     sync,
+    track,
     // After each render: is she under the cursor?
     drawn() {
       if (!probe) return;

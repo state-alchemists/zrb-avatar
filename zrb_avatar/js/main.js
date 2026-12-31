@@ -506,6 +506,10 @@ if (talkButton) {
   });
 }
 desktop.watch(document.querySelectorAll('#choice, #controls button, #keys textarea'));
+// The app tells the page where the cursor is when the window itself hears nothing of it: the moves it
+// forwards to a window that ignores the mouse stop arriving on some builds, and then she cannot be
+// clicked or dragged. A browser has no bridge, and needs none (zrb_avatar/js/desktop.js `track`).
+window.faceApp?.onCursor?.(point => desktop.track(point));
 
 addEventListener('keydown', e => {
   if (e.key !== 'c' || e.repeat) return;

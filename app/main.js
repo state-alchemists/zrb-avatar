@@ -49,6 +49,14 @@ const holds = (area, point) =>
 // Clicks pass through the window except on her. Linux can't forward the mouse to a window that
 // ignores it, so there the page would never hear the cursor come back: the window takes clicks.
 const PASS_THROUGH = process.platform === 'win32' || process.platform === 'darwin';
+// How often the app reads the cursor itself. The page is told where the cursor is by the moves
+// Electron forwards to a window that ignores the mouse, and on some builds those stop arriving: then
+// no frame reports the cursor on her, the window never takes the mouse, and every press on her or on
+// the row at her feet falls through to whatever is behind. The poll hands the page the point a
+// pointermove would have given, in the page's own pixels -- the zoom is held at 1, so the window's
+// coordinates are the page's -- and a page that hears the moves anyway simply gets the same answer
+// twice.
+const CURSOR_POLL_MS = 40;
 
 // Her voice is a sound, and a browser will not start one without a press. This window is the hand's own,
 // and the page has remembered whether that hand left her voice on: without this, every reload would
@@ -108,6 +116,19 @@ app.whenReady().then(() => {
   ipcMain.on('hover', (event, over) => {
     if (PASS_THROUGH && fromPage(event) && typeof over === 'boolean') win.setIgnoreMouseEvents(!over, { forward: true });
   });
+  // The cursor, read here rather than waited for: see CURSOR_POLL_MS. Sent only when the point moves,
+  // and null once it leaves the window, so a still cursor costs one message and nothing else.
+  let toldCursor = '';
+  const tellCursor = () => {
+    if (win.isDestroyed() || win.webContents.isDestroyed()) return;
+    const at = screen.getCursorScreenPoint(), b = win.getBounds();
+    const point = holds(b, at) ? { x: Math.round(at.x - b.x), y: Math.round(at.y - b.y) } : null;
+    const key = point ? `${point.x},${point.y}` : '';
+    if (key === toldCursor) return;
+    toldCursor = key;
+    win.webContents.send('cursor', point);
+  };
+  setInterval(tellCursor, CURSOR_POLL_MS);
   // Dragged by her body: between the page's start and end, the window follows the cursor from
   // where the drag began (the page's own screen coordinates lag behind a moving window), kept on
   // the display it lands on — as an anchor, so the drag reaches the edge and no further. A drag
@@ -168,7 +189,7 @@ app.whenReady().then(() => {
   // The page's size asks are in its own pixels; at any page zoom but 100% (Ctrl+scroll, Ctrl+-,
   // remembered per site) they come out the wrong size and she is drawn blurry. The wheel and keys
   // zoom her camera instead (js/framing.js).
-  win.webContents.on('did-finish-load', () => { win.webContents.setZoomFactor(1); win.webContents.setVisualZoomLevelLimits(1, 1); });
+  win.webContents.on('did-finish-load', () => { toldCursor = ''; win.webContents.setZoomFactor(1); win.webContents.setVisualZoomLevelLimits(1, 1); });
   win.webContents.on('zoom-changed', () => win.webContents.setZoomFactor(1));
   win.setAlwaysOnTop(true, 'screen-saver'); // above full-screen windows too
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); // macOS: also over full-screen apps' Spaces
